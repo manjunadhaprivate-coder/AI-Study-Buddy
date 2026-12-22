@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% block title %}AI Study Buddy &amp; Exam Helper — Study Smarter. Prepare Better. Achieve More.{% endblock %}
+{% block body_class %}landing-body{% endblock %}
+
+{% block content %}
+<header class="site-header">
+    <div class="container header-inner">
+        <a href="{{ url_for('landing_page') }}" class="brand">
+            <span class="brand-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 3L2 8l10 5 10-5-10-5z"/>
+                    <path d="M6 10.5V16c0 1.8 2.7 3.5 6 3.5s6-1.7 6-3.5v-5.5"/>
+                    <path d="M22 8v6"/>
+                </svg>
+            </span>
+            <span class="brand-text">
+                <strong>AI Study Buddy</strong>
+                <small>Exam Helper • PS-02</small>
+            </span>
+        </a>
+
+        <nav class="header-actions">
+            <button type="button" class="btn btn-icon theme-toggle-btn" data-theme-toggle aria-label="Toggle light and dark theme" title="Toggle Light / Dark Mode">
+                <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="12" cy="12" r="4"/>
+                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+                </svg>
+                <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
+                </svg>
+            </button>
+            {% if current_user %}
+                <a href="{{ url_for('dashboard_page') }}" class="btn btn-primary">Open Dashboard</a>
+            {% else %}
+                <a href="{{ url_for('login_page') }}" class="btn btn-ghost">Log In</a>
+                <a href="{{ url_for('register_page') }}" class="btn btn-primary">Get Started</a>
+            {% endif %}
+        </nav>
+    </div>
+</header>
+
+<main>
+    <section class="hero-section">
+        <div class="hero-glow"></div>
+        <div class="container hero-grid">
+            <div class="hero-copy">
+                <span class="pill-badge">
+                    <span class="pulse-dot"></span>
+                    PS-02 • AI &amp; Education Platform
+                </span>
+                <h1>Study Smarter.<br><span class="gradient-text">Prepare Better.</span><br>Achieve More.</h1>
+                <p class="hero-subtitle">
+                    Your complete educational SaaS workspace to extract PDF lecture notes, generate structured exam summaries,
+                    practice B.Tech 2-mark questions, take randomized MCQs, track quick revision checklists, and evaluate answers with AI.
+                </p>
+                <div class="hero-cta">
+                    {% if current_user %}
+                        <a href="{{ url_for('dashboard_page') }}" class="btn btn-primary btn-lg">Go to Your Dashboard</a>
+                    {% else %}
+                        <a href="{{ url_for('register_page') }}" class="btn btn-primary btn-lg">Create Student Account</a>
+                        <a href="{{ url_for('login_page') }}" class="btn btn-outline btn-lg">Student Sign In</a>
+                    {% endif %}
+                </div>
+                <div class="hero-trust">
+                    <div class="trust-item">
+                        <strong>8 Core Modules</strong>
+                        <span>+ Quick Revision Checklist</span>
+                    </div>
+                    <div class="trust-item">
+                        <strong>Private SQLite Workspace</strong>
+                        <span>Isolated per student account</span>
+                    </div>
+                    <div class="trust-item">
+                        <strong>{{ ai_status.label }}</strong>
+                        <span>Transparent AI &amp; Demo status</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="hero-preview-card">
+                <div class="preview-header">
+                    <div class="preview-dots"><span></span><span></span><span></span></div>
+                    <span class="preview-title">Student Exam Prep Flow</span>
+                </div>
+                <div class="preview-steps">
+                    <div class="preview-step">
+                        <span class="step-num">01</span>
+                        <div>
+                            <h4>Upload PDF or Paste Notes</h4>
+                            <p>PyMuPDF extraction with validation &amp; subject tagging</p>
+                        </div>
+                    </div>
+                    <div class="preview-step">
+                        <span class="step-num">02</span>
+                        <div>
+                            <h4>AI Notes &amp; 2-Mark Q&amp;A</h4>
+                            <p>Unit-wise semester exam definitions &amp; bullet summaries</p>
+                        </div>
+                    </div>
+                    <div class="preview-step">
+                        <span class="step-num">03</span>
+                        <div>
+                            <h4>Randomized MCQs &amp; Checklist</h4>
+                            <p>Shuffled options, instant scoring &amp; saved topic progress</p>
+                        </div>
+                    </div>
+                    <div class="preview-step">
+                        <span class="step-num">04</span>
+                        <div>
+                            <h4>Voice Reader &amp; Answer Analyser</h4>
+                            <p>Listen aloud, dictate answers &amp; check indicative marks</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="features-section">
+        <div class="container">
+            <div class="section-heading">
+                <span class="pill-badge">Complete Learning Toolkit</span>
+                <h2>Everything You Need for Exam Readiness</h2>
+                <p>Built cleanly for university and B.Tech semester exam preparation with strict per-user data privacy.</p>
+            </div>
+
+            <div class="features-grid">
+                <article class="feature-card">
+                    <div class="feature-icon icon-purple">1</div>
+                    <h3>Student Dashboard</h3>
+                    <p>Time-aware personal greetings, subject counters, topic completion bars, and recent activity feed.</p>
+                </article>
+                <article class="feature-card">
+                    <div class="feature-icon icon-indigo">2</div>
+                    <h3>PDF &amp; Notes Extraction</h3>
+                    <p>Upload PDFs safely via PyMuPDF with size, type, corruption, and password-protection checks.</p>
+                </article>
+                <article class="feature-card">
+                    <div class="feature-icon icon-blue">3</div>
+                    <h3>AI Notes Summarizer</h3>
+                    <p>Transform dense lectures into organized headings, highlighted key concepts, and downloadable summaries.</p>
+                </article>
+                <article class="feature-card">
+                    <div class="feature-icon icon-purple">4</div>
+                    <h3>2-Mark Question Generator</h3>
+                    <p>Generate exam-oriented short questions &amp; accurate answers organized subject-wise and unit-wise.</p>
+                </article>
+                <article class="feature-card">
+                    <div class="feature-icon icon-indigo">5</div>
+                    <h3>Randomized MCQ Quizzes</h3>
+                    <p>Shuffled questions and 4-option order, automated scoring, explanations, and SQLite score history.</p>
+                </article>
+                <article class="feature-card">
+                    <div class="feature-icon icon-blue">6</div>
+                    <h3>Voice Reader &amp; Dictation</h3>
+                    <p>Listen to notes with adjustable speed controls and dictate notes hands-free via Web Speech APIs.</p>
+                </article>
+                <article class="feature-card">
+                    <div class="feature-icon icon-purple">7</div>
+                    <h3>AI Answer Analyser</h3>
+                    <p>Get structured evaluation on relevance, concepts, missing points, clarity, and indicative marks.</p>
+                </article>
+                <article class="feature-card">
+                    <div class="feature-icon icon-indigo">8</div>
+                    <h3>Performance &amp; Checklist</h3>
+                    <p>Track unit-wise quick revision checklists and actual quiz analytics clearly separated from sample data.</p>
+                </article>
+            </div>
+        </div>
+    </section>
+</main>
+
+<footer class="site-footer">
+    <div class="container footer-inner">
+        <p><strong>AI Study Buddy &amp; Exam Helper</strong> • Study Smarter. Prepare Better. Achieve More.</p>
+        <p class="muted">PS-02 AI &amp; Education • Secure Student Workspace</p>
+    </div>
+</footer>
+{% endblock %}

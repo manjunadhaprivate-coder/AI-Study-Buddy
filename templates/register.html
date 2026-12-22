@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Create Account — AI Study Buddy &amp; Exam Helper{% endblock %}
+{% block body_class %}auth-body{% endblock %}
+
+{% block content %}
+<div class="auth-page">
+    <div class="auth-topbar">
+        <a href="{{ url_for('landing_page') }}" class="brand">
+            <span class="brand-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M12 3L2 8l10 5 10-5-10-5z"/>
+                    <path d="M6 10.5V16c0 1.8 2.7 3.5 6 3.5s6-1.7 6-3.5v-5.5"/>
+                </svg>
+            </span>
+            <span class="brand-text">
+                <strong>AI Study Buddy</strong>
+                <small>Exam Helper</small>
+            </span>
+        </a>
+        <button type="button" class="btn btn-icon theme-toggle-btn" data-theme-toggle aria-label="Toggle theme">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="12" cy="12" r="4"/>
+                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
+            </svg>
+        </button>
+    </div>
+
+    <main class="auth-container">
+        <div class="auth-card">
+            <div class="auth-card-header">
+                <span class="pill-badge">Student Registration</span>
+                <h1>Create Your Study Account</h1>
+                <p>Save your notes, 2-mark questions, quiz scores, and revision progress securely.</p>
+            </div>
+
+            <div id="authAlert" class="alert hidden" role="alert"></div>
+
+            <form id="registerForm" class="auth-form" novalidate>
+                <div class="form-group">
+                    <label for="full_name">Full Name / Username</label>
+                    <input type="text" id="full_name" name="full_name" placeholder="e.g., Rahul Sharma" autocomplete="name" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="email">Email Address</label>
+                    <input type="email" id="email" name="email" placeholder="student@university.edu" autocomplete="email" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <div class="password-wrap">
+                        <input type="password" id="password" name="password" placeholder="Min. 8 chars with upper, lower & number" autocomplete="new-password" required>
+                        <button type="button" class="toggle-password" data-target="password" aria-label="Toggle password visibility">Show</button>
+                    </div>
+                    <div class="strength-meter" aria-live="polite">
+                        <div class="strength-bar"><span id="strengthFill"></span></div>
+                        <small id="strengthText" class="muted">Use at least 8 characters including uppercase, lowercase, and a number.</small>
+                    </div>
+                </div>
+
+                <div class="form-group">
+                    <label for="confirm_password">Confirm Password</label>
+                    <div class="password-wrap">
+                        <input type="password" id="confirm_password" name="confirm_password" placeholder="Re-enter your password" autocomplete="new-password" required>
+                        <button type="button" class="toggle-password" data-target="confirm_password" aria-label="Toggle confirm password visibility">Show</button>
+                    </div>
+                </div>
+
+                <button type="submit" id="registerBtn" class="btn btn-primary btn-block">
+                    <span class="btn-label">Create Account</span>
+                    <span class="spinner hidden" aria-hidden="true"></span>
+                </button>
+            </form>
+
+            <div class="auth-footer">
+                <p>Already registered? <a href="{{ url_for('login_page') }}">Log in here</a></p>
+            </div>
+        </div>
+    </main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/auth.js') }}"></script>
+{% endblock %}

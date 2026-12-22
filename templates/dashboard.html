@@ -1,0 +1,956 @@
+{% extends "base.html" %}
+{% block title %}Student Dashboard — AI Study Buddy &amp; Exam Helper{% endblock %}
+{% block body_class %}dashboard-body{% endblock %}
+
+{% block content %}
+<div
+    id="dashboardApp"
+    class="app-shell"
+    data-username="{{ user.full_name }}"
+    data-email="{{ user.email }}"
+    data-show-welcome="{{ 'true' if show_welcome_popup else 'false' }}"
+    data-ai-mode="{{ ai_status.mode }}"
+    data-ai-label="{{ ai_status.label }}"
+>
+    <!-- Mobile Sidebar Overlay -->
+    <div id="sidebarOverlay" class="sidebar-overlay hidden"></div>
+
+    <!-- Sidebar Navigation -->
+    <aside id="appSidebar" class="sidebar" aria-label="Study modules navigation">
+        <div class="sidebar-header">
+            <a href="{{ url_for('landing_page') }}" class="brand">
+                <span class="brand-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M12 3L2 8l10 5 10-5-10-5z"/>
+                        <path d="M6 10.5V16c0 1.8 2.7 3.5 6 3.5s6-1.7 6-3.5v-5.5"/>
+                    </svg>
+                </span>
+                <span class="brand-text">
+                    <strong>AI Study Buddy</strong>
+                    <small>Exam Helper</small>
+                </span>
+            </a>
+            <button type="button" id="closeSidebarBtn" class="btn btn-icon mobile-only" aria-label="Close navigation menu">
+                ✕
+            </button>
+        </div>
+
+        <div class="sidebar-mode-banner {{ 'mode-ai' if ai_status.mode == 'ai' else 'mode-demo' }}">
+            <span class="status-dot"></span>
+            <div>
+                <strong>{{ ai_status.label }}</strong>
+                <small>{{ 'Connected via env key' if ai_status.mode == 'ai' else 'Add API key in .env for Live AI' }}</small>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+            <button type="button" class="nav-item active" data-section="overview">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                <span>Dashboard</span>
+            </button>
+            <button type="button" class="nav-item" data-section="materials">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 12 15 15"/></svg>
+                <span>PDF &amp; Notes</span>
+            </button>
+            <button type="button" class="nav-item" data-section="summarizer">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+                <span>AI Summarizer</span>
+            </button>
+            <button type="button" class="nav-item" data-section="twomark">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 015.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                <span>2-Mark Q&amp;A</span>
+            </button>
+            <button type="button" class="nav-item" data-section="mcq">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+                <span>MCQ Quiz</span>
+            </button>
+            <button type="button" class="nav-item" data-section="checklist">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><polyline points="3 6 4 7 6 5"/><polyline points="3 12 4 13 6 11"/><polyline points="3 18 4 19 6 17"/></svg>
+                <span>Revision Checklist</span>
+            </button>
+            <button type="button" class="nav-item" data-section="voice">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+                <span>Voice &amp; Dictation</span>
+            </button>
+            <button type="button" class="nav-item" data-section="analyser">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M9 15l2 2 4-4"/></svg>
+                <span>Answer Analyser</span>
+            </button>
+            <button type="button" class="nav-item" data-section="performance">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                <span>Performance</span>
+            </button>
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="user-pill">
+                <div class="user-avatar" aria-hidden="true">{{ user.full_name[:1]|upper }}</div>
+                <div class="user-meta">
+                    <strong>{{ user.full_name }}</strong>
+                    <small>{{ user.email }}</small>
+                </div>
+            </div>
+            <button type="button" id="logoutBtn" class="btn btn-outline btn-block btn-sm">Log Out</button>
+        </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-area">
+        <header class="topbar">
+            <div class="topbar-left">
+                <button type="button" id="openSidebarBtn" class="btn btn-icon mobile-only" aria-label="Open navigation menu">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+                </button>
+                <div>
+                    <h2 id="topbarTitle">Student Dashboard</h2>
+                    <p id="topbarSubtitle" class="muted">Study Smarter. Prepare Better. Achieve More.</p>
+                </div>
+            </div>
+            <div class="topbar-right">
+                <span class="ai-status-pill {{ 'pill-ai' if ai_status.mode == 'ai' else 'pill-demo' }}">
+                    {{ ai_status.label }}
+                </span>
+                <button type="button" class="btn btn-icon theme-toggle-btn" data-theme-toggle aria-label="Toggle theme" title="Toggle Light / Dark Mode">
+                    <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="4"/>
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+                    </svg>
+                    <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
+                    </svg>
+                </button>
+            </div>
+        </header>
+
+        <main class="workspace-content">
+            <!-- ============================================================= -->
+            <!-- MODULE 1: STUDENT DASHBOARD OVERVIEW                           -->
+            <!-- ============================================================= -->
+            <section id="section-overview" class="module-section active">
+                <div id="dashboardGreetingCard" class="greeting-banner">
+                    <div class="greeting-copy">
+                        <span class="pill-badge pill-white">Personalized Study Workspace</span>
+                        <h1 id="overviewGreetingHeading">Welcome back, {{ user.full_name }}!</h1>
+                        <p id="overviewGreetingText">Loading your personalized study greeting...</p>
+                    </div>
+                    <div class="greeting-actions">
+                        <button type="button" class="btn btn-white" data-goto-section="materials">Upload PDF / Notes</button>
+                        <button type="button" class="btn btn-ghost-white" data-goto-section="checklist">Revision Checklist</button>
+                    </div>
+                </div>
+
+                <!-- KPI Stat Cards -->
+                <div class="stats-grid">
+                    <article class="stat-card">
+                        <span class="stat-label">Total Subjects</span>
+                        <strong id="statTotalSubjects" class="stat-value">0</strong>
+                        <small class="muted">Active study subjects</small>
+                    </article>
+                    <article class="stat-card">
+                        <span class="stat-label">Completed Topics</span>
+                        <strong id="statCompletedTopics" class="stat-value text-success">0</strong>
+                        <small class="muted">Checked off in checklist</small>
+                    </article>
+                    <article class="stat-card">
+                        <span class="stat-label">Pending Topics</span>
+                        <strong id="statPendingTopics" class="stat-value text-warning">0</strong>
+                        <small class="muted">Remaining for revision</small>
+                    </article>
+                    <article class="stat-card">
+                        <span class="stat-label">Study Progress</span>
+                        <strong id="statProgressPercent" class="stat-value text-primary">0%</strong>
+                        <div class="progress-track">
+                            <div id="statProgressBar" class="progress-fill" style="width: 0%;"></div>
+                        </div>
+                    </article>
+                </div>
+
+                <!-- Quick Access to All 8 Modules + Checklist -->
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h3>Quick Access — Study Modules</h3>
+                            <p class="muted">Jump directly into any of the core study and exam-preparation modules.</p>
+                        </div>
+                    </div>
+                    <div class="quick-modules-grid">
+                        <button type="button" class="quick-module-tile" data-goto-section="overview">
+                            <span class="tile-badge">M1</span>
+                            <strong>Student Dashboard</strong>
+                            <small>Overview &amp; progress</small>
+                        </button>
+                        <button type="button" class="quick-module-tile" data-goto-section="materials">
+                            <span class="tile-badge">M2</span>
+                            <strong>PDF Upload &amp; Notes</strong>
+                            <small>PyMuPDF extraction</small>
+                        </button>
+                        <button type="button" class="quick-module-tile" data-goto-section="summarizer">
+                            <span class="tile-badge">M3</span>
+                            <strong>AI Notes Summarizer</strong>
+                            <small>Headings &amp; key points</small>
+                        </button>
+                        <button type="button" class="quick-module-tile" data-goto-section="twomark">
+                            <span class="tile-badge">M4</span>
+                            <strong>2-Mark Questions</strong>
+                            <small>B.Tech unit-wise Q&amp;A</small>
+                        </button>
+                        <button type="button" class="quick-module-tile" data-goto-section="mcq">
+                            <span class="tile-badge">M5</span>
+                            <strong>Randomized MCQs</strong>
+                            <small>Auto-scored practice</small>
+                        </button>
+                        <button type="button" class="quick-module-tile" data-goto-section="voice">
+                            <span class="tile-badge">M6</span>
+                            <strong>Voice &amp; Dictation</strong>
+                            <small>Listen &amp; speak notes</small>
+                        </button>
+                        <button type="button" class="quick-module-tile" data-goto-section="analyser">
+                            <span class="tile-badge">M7</span>
+                            <strong>AI Answer Analyser</strong>
+                            <small>Feedback &amp; rubric score</small>
+                        </button>
+                        <button type="button" class="quick-module-tile" data-goto-section="performance">
+                            <span class="tile-badge">M8</span>
+                            <strong>Performance Overview</strong>
+                            <small>Scores &amp; subject stats</small>
+                        </button>
+                        <button type="button" class="quick-module-tile tile-highlight" data-goto-section="checklist">
+                            <span class="tile-badge">Core</span>
+                            <strong>Quick Revision Checklist</strong>
+                            <small>Unit-wise topic tracker</small>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Two-column Subject Progress & Recent Activities -->
+                <div class="two-col-grid">
+                    <div class="card">
+                        <div class="card-header">
+                            <h3>Subject-Wise Progress</h3>
+                            <button type="button" class="btn btn-ghost btn-sm" data-goto-section="checklist">Manage Topics</button>
+                        </div>
+                        <div id="overviewSubjectsList" class="stack-list">
+                            <p class="empty-state">No subjects yet. Upload a PDF or build a revision checklist to get started.</p>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h3>Recent Learning Activities</h3>
+                        </div>
+                        <div id="overviewActivitiesList" class="activity-list">
+                            <p class="empty-state">Your recent study actions will appear here.</p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- MODULE 2: PDF UPLOAD & TEXT EXTRACTION + PASTE NOTES           -->
+            <!-- ============================================================= -->
+            <section id="section-materials" class="module-section">
+                <div class="two-col-grid">
+                    <!-- Upload PDF Card -->
+                    <div class="card">
+                        <div class="card-header">
+                            <div>
+                                <h3>Upload PDF Study Material</h3>
+                                <p class="muted">Extract readable lecture text with PyMuPDF (Max {{ max_upload_mb }} MB, .pdf only).</p>
+                            </div>
+                        </div>
+                        <div id="pdfUploadError" class="alert alert-error hidden"></div>
+                        <form id="pdfUploadForm" class="form-stack">
+                            <div class="form-group">
+                                <label for="pdfSubjectInput">Subject Name</label>
+                                <input type="text" id="pdfSubjectInput" name="subject_name" placeholder="e.g., Java Programming" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="pdfFileInput">Select PDF File</label>
+                                <div id="pdfDropZone" class="dropzone">
+                                    <input type="file" id="pdfFileInput" name="file" accept=".pdf,application/pdf" required>
+                                    <p><strong>Choose a PDF file</strong> or drag it here</p>
+                                    <small class="muted">Validates file type, size limit, corruption, and password protection.</small>
+                                </div>
+                            </div>
+                            <button type="submit" id="pdfUploadBtn" class="btn btn-primary">
+                                <span class="btn-label">Upload &amp; Extract Text</span>
+                                <span class="spinner hidden"></span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <!-- Paste Lecture Notes Card -->
+                    <div class="card">
+                        <div class="card-header">
+                            <div>
+                                <h3>Paste Lecture Notes Directly</h3>
+                                <p class="muted">Save typed or copied notes directly into your private study library.</p>
+                            </div>
+                        </div>
+                        <div id="pasteNotesError" class="alert alert-error hidden"></div>
+                        <form id="pasteNotesForm" class="form-stack">
+                            <div class="form-row-2">
+                                <div class="form-group">
+                                    <label for="pasteSubjectInput">Subject Name</label>
+                                    <input type="text" id="pasteSubjectInput" placeholder="e.g., Operating Systems" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="pasteTitleInput">Notes Title</label>
+                                    <input type="text" id="pasteTitleInput" placeholder="e.g., Process Scheduling Notes" required>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="pasteContentInput">Lecture Notes Content</label>
+                                <textarea id="pasteContentInput" rows="6" placeholder="Paste lecture notes, textbook excerpts, or syllabus topics here..." required></textarea>
+                            </div>
+                            <button type="submit" id="pasteNotesBtn" class="btn btn-secondary">
+                                <span class="btn-label">Save Notes to Workspace</span>
+                                <span class="spinner hidden"></span>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Extracted Text Viewer -->
+                <div id="extractedViewerCard" class="card hidden">
+                    <div class="card-header">
+                        <div>
+                            <h3 id="extractedViewerTitle">Extracted Study Text</h3>
+                            <p id="extractedViewerMeta" class="muted"></p>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" id="sendExtractedToSummaryBtn" class="btn btn-primary btn-sm">Summarize Notes</button>
+                            <button type="button" id="sendExtractedToTwoMarkBtn" class="btn btn-secondary btn-sm">2-Mark Q&amp;A</button>
+                            <button type="button" id="sendExtractedToMcqBtn" class="btn btn-outline btn-sm">MCQ Quiz</button>
+                            <button type="button" id="sendExtractedToChecklistBtn" class="btn btn-outline btn-sm">Checklist</button>
+                            <button type="button" id="copyExtractedBtn" class="btn btn-ghost btn-sm">Copy</button>
+                        </div>
+                    </div>
+                    <pre id="extractedTextDisplay" class="extracted-text-box"></pre>
+                </div>
+
+                <!-- Saved Materials List -->
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h3>Your Uploaded PDFs &amp; Saved Notes</h3>
+                            <p class="muted">Private to {{ user.full_name }}. Click any item to inspect or send to AI modules.</p>
+                        </div>
+                    </div>
+                    <div id="materialsList" class="stack-list">
+                        <p class="empty-state">No materials uploaded yet.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- MODULE 3: AI NOTES SUMMARIZER                                  -->
+            <!-- ============================================================= -->
+            <section id="section-summarizer" class="module-section">
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h3>AI Notes Summarizer</h3>
+                            <p class="muted">Generate student-friendly summaries organized with headings, bullets, and highlighted key concepts.</p>
+                        </div>
+                    </div>
+                    <div id="summarizerError" class="alert alert-error hidden"></div>
+                    <form id="summarizerForm" class="form-stack">
+                        <div class="form-row-3">
+                            <div class="form-group">
+                                <label for="summaryDocSelect">Use Saved PDF / Notes (Optional)</label>
+                                <select id="summaryDocSelect" class="material-selector">
+                                    <option value="">-- Paste notes below instead --</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="summarySubjectInput">Subject Name</label>
+                                <input type="text" id="summarySubjectInput" placeholder="e.g., Data Structures">
+                            </div>
+                            <div class="form-group">
+                                <label for="summaryTitleInput">Summary Title (Optional)</label>
+                                <input type="text" id="summaryTitleInput" placeholder="e.g., Binary Search Trees">
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="summarySourceText">Study Material Text</label>
+                            <textarea id="summarySourceText" rows="6" placeholder="Paste study text here or pick an uploaded document above..."></textarea>
+                        </div>
+                        <div class="btn-group">
+                            <button type="submit" id="summarizeBtn" class="btn btn-primary">
+                                <span class="btn-label">Generate Study Notes</span>
+                                <span class="spinner hidden"></span>
+                            </button>
+                            <button type="button" id="regenerateSummaryBtn" class="btn btn-outline hidden">Regenerate Notes</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Summary Output Card -->
+                <div id="summaryOutputCard" class="card hidden">
+                    <div class="card-header">
+                        <div>
+                            <div class="inline-badges">
+                                <h3 id="summaryResultTitle">Generated Notes</h3>
+                                <span id="summaryModeBadge" class="mode-badge"></span>
+                            </div>
+                            <p id="summaryNotice" class="muted"></p>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" id="listenSummaryBtn" class="btn btn-secondary btn-sm">Listen Aloud</button>
+                            <button type="button" id="copySummaryBtn" class="btn btn-outline btn-sm">Copy Notes</button>
+                            <button type="button" id="downloadSummaryBtn" class="btn btn-outline btn-sm">Download .md</button>
+                        </div>
+                    </div>
+                    <div id="summaryKeyConcepts" class="concept-chips"></div>
+                    <div id="summaryMarkdownOutput" class="markdown-body"></div>
+                </div>
+
+                <!-- Saved Notes History -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Saved Study Notes</h3>
+                    </div>
+                    <div id="savedNotesList" class="stack-list">
+                        <p class="empty-state">No summarized notes saved yet.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- MODULE 4: 2-MARK QUESTION GENERATOR                            -->
+            <!-- ============================================================= -->
+            <section id="section-twomark" class="module-section">
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h3>2-Mark Question Generator (B.Tech Exam Prep)</h3>
+                            <p class="muted">Convert lecture notes, PDF text, or syllabus topics into subject-wise &amp; unit-wise 2-mark Q&amp;A.</p>
+                        </div>
+                    </div>
+                    <div id="twoMarkError" class="alert alert-error hidden"></div>
+                    <form id="twoMarkForm" class="form-stack">
+                        <div class="form-row-4">
+                            <div class="form-group">
+                                <label for="twoMarkDocSelect">Saved PDF / Notes (Optional)</label>
+                                <select id="twoMarkDocSelect" class="material-selector">
+                                    <option value="">-- Use pasted text / syllabus --</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="twoMarkSubjectInput">Subject</label>
+                                <input type="text" id="twoMarkSubjectInput" placeholder="e.g., Java Programming" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="twoMarkUnitInput">Unit / Module</label>
+                                <input type="text" id="twoMarkUnitInput" value="Unit 1" placeholder="e.g., Unit 2">
+                            </div>
+                            <div class="form-group">
+                                <label for="twoMarkCountInput">Count</label>
+                                <select id="twoMarkCountInput">
+                                    <option value="4">4 Questions</option>
+                                    <option value="6" selected>6 Questions</option>
+                                    <option value="8">8 Questions</option>
+                                    <option value="10">10 Questions</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="twoMarkSourceText">Notes or Manually Entered Syllabus Topics</label>
+                            <textarea id="twoMarkSourceText" rows="5" placeholder="Paste lecture notes or enter syllabus topics (e.g., Unit 1: Classes and Objects, Constructors, Inheritance, Polymorphism)..."></textarea>
+                        </div>
+                        <div class="btn-group">
+                            <button type="submit" id="generateTwoMarkBtn" class="btn btn-primary">
+                                <span class="btn-label">Generate 2-Mark Questions</span>
+                                <span class="spinner hidden"></span>
+                            </button>
+                            <button type="button" id="regenerateTwoMarkBtn" class="btn btn-outline hidden">Regenerate</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Latest Generated 2-Mark Set -->
+                <div id="twoMarkOutputCard" class="card hidden">
+                    <div class="card-header">
+                        <div>
+                            <div class="inline-badges">
+                                <h3>Generated 2-Mark Questions &amp; Answers</h3>
+                                <span id="twoMarkModeBadge" class="mode-badge"></span>
+                            </div>
+                            <p id="twoMarkNotice" class="muted"></p>
+                        </div>
+                        <div class="btn-group">
+                            <button type="button" id="copyTwoMarkBtn" class="btn btn-outline btn-sm">Copy All</button>
+                            <button type="button" id="downloadTwoMarkBtn" class="btn btn-outline btn-sm">Download .txt</button>
+                        </div>
+                    </div>
+                    <div id="twoMarkResultsList" class="qa-list"></div>
+                </div>
+
+                <!-- Saved 2-Mark Question Bank (Subject & Unit-wise) -->
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h3>Saved 2-Mark Question Bank</h3>
+                            <p class="muted">Organized by subject and unit for fast semester exam revision.</p>
+                        </div>
+                    </div>
+                    <div id="savedTwoMarkList" class="stack-list">
+                        <p class="empty-state">No 2-mark questions generated yet.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- MODULE 5: RANDOMIZED MCQ GENERATOR                             -->
+            <!-- ============================================================= -->
+            <section id="section-mcq" class="module-section">
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h3>Randomized MCQ Practice Generator</h3>
+                            <p class="muted">Generates 4-option MCQs with shuffled question order and randomized option positions.</p>
+                        </div>
+                    </div>
+                    <div id="mcqError" class="alert alert-error hidden"></div>
+                    <form id="mcqGenerateForm" class="form-stack">
+                        <div class="form-row-3">
+                            <div class="form-group">
+                                <label for="mcqDocSelect">Saved PDF / Notes (Optional)</label>
+                                <select id="mcqDocSelect" class="material-selector">
+                                    <option value="">-- Paste notes below instead --</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="mcqSubjectInput">Subject Name</label>
+                                <input type="text" id="mcqSubjectInput" placeholder="e.g., Computer Networks">
+                            </div>
+                            <div class="form-group">
+                                <label for="mcqCountInput">Number of Questions</label>
+                                <select id="mcqCountInput">
+                                    <option value="5" selected>5 Questions</option>
+                                    <option value="8">8 Questions</option>
+                                    <option value="10">10 Questions</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="mcqSourceText">Source Study Material</label>
+                            <textarea id="mcqSourceText" rows="5" placeholder="Paste lecture notes or pick a saved PDF above to generate a randomized quiz..."></textarea>
+                        </div>
+                        <button type="submit" id="generateMcqBtn" class="btn btn-primary">
+                            <span class="btn-label">Generate Randomized Quiz</span>
+                            <span class="spinner hidden"></span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Active Quiz Runner -->
+                <div id="activeQuizCard" class="card hidden">
+                    <div class="card-header">
+                        <div>
+                            <div class="inline-badges">
+                                <h3 id="activeQuizHeading">Practice Quiz</h3>
+                                <span id="mcqModeBadge" class="mode-badge"></span>
+                            </div>
+                            <p id="mcqNotice" class="muted"></p>
+                        </div>
+                    </div>
+                    <form id="quizSubmissionForm" class="form-stack">
+                        <div id="quizQuestionsContainer" class="quiz-list"></div>
+                        <button type="submit" id="submitQuizBtn" class="btn btn-primary">
+                            <span class="btn-label">Submit Quiz &amp; Check Score</span>
+                            <span class="spinner hidden"></span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Quiz Results Review -->
+                <div id="quizResultsCard" class="card hidden">
+                    <div class="card-header">
+                        <div>
+                            <h3>Quiz Result &amp; Answer Explanations</h3>
+                            <p id="quizScoreHeadline" class="quiz-score-banner"></p>
+                        </div>
+                    </div>
+                    <div id="quizReviewContainer" class="quiz-list"></div>
+                </div>
+
+                <!-- Past Quiz History -->
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Saved Quiz History</h3>
+                    </div>
+                    <div id="quizHistoryList" class="stack-list">
+                        <p class="empty-state">No practice quizzes completed yet.</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- CORE REQUIREMENT: QUICK REVISION CHECKLIST                     -->
+            <!-- ============================================================= -->
+            <section id="section-checklist" class="module-section">
+                <div class="two-col-grid">
+                    <div class="card">
+                        <div class="card-header">
+                            <div>
+                                <h3>Generate Quick Revision Checklist</h3>
+                                <p class="muted">Create subject-wise and unit-wise checklists from PDFs, pasted notes, or syllabus text.</p>
+                            </div>
+                        </div>
+                        <div id="checklistError" class="alert alert-error hidden"></div>
+                        <form id="checklistGenerateForm" class="form-stack">
+                            <div class="form-row-2">
+                                <div class="form-group">
+                                    <label for="checklistDocSelect">Saved PDF / Notes (Optional)</label>
+                                    <select id="checklistDocSelect" class="material-selector">
+                                        <option value="">-- Enter syllabus / notes below --</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="checklistSubjectInput">Subject Name</label>
+                                    <input type="text" id="checklistSubjectInput" placeholder="e.g., Java Programming" required>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="checklistSourceText">Syllabus Topics or Lecture Notes</label>
+                                <textarea id="checklistSourceText" rows="5" placeholder="Example:
+Unit 1: Introduction to Java, Classes and Objects, Constructors, Data Types
+Unit 2: Inheritance, Polymorphism, Interfaces"></textarea>
+                            </div>
+                            <button type="submit" id="generateChecklistBtn" class="btn btn-primary">
+                                <span class="btn-label">Generate Unit-Wise Checklist</span>
+                                <span class="spinner hidden"></span>
+                            </button>
+                        </form>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <div>
+                                <h3>Add Single Topic Manually</h3>
+                                <p class="muted">Quickly insert a custom topic into any subject and unit.</p>
+                            </div>
+                        </div>
+                        <form id="manualChecklistForm" class="form-stack">
+                            <div class="form-group">
+                                <label for="manualSubjectInput">Subject Name</label>
+                                <input type="text" id="manualSubjectInput" placeholder="e.g., Java Programming" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="manualUnitInput">Unit / Module</label>
+                                <input type="text" id="manualUnitInput" value="Unit 1" placeholder="e.g., Unit 2" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="manualTopicInput">Topic Title</label>
+                                <input type="text" id="manualTopicInput" placeholder="e.g., Exception Handling" required>
+                            </div>
+                            <button type="submit" id="addManualTopicBtn" class="btn btn-secondary">
+                                <span class="btn-label">Add Topic to Checklist</span>
+                                <span class="spinner hidden"></span>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Checklist Progress & Interactive Tree -->
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h3>Your Revision Checklist</h3>
+                            <p id="checklistSummaryText" class="muted">0 of 0 topics completed (0%)</p>
+                        </div>
+                        <div class="checklist-progress-pill">
+                            <strong id="checklistPercentBadge">0%</strong>
+                            <div class="progress-track progress-wide">
+                                <div id="checklistProgressBar" class="progress-fill" style="width: 0%;"></div>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="checklistContainer" class="checklist-groups">
+                        <p class="empty-state">No checklist topics yet. Generate from syllabus topics above!</p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- MODULE 6: VOICE READER & SMART DICTATION                       -->
+            <!-- ============================================================= -->
+            <section id="section-voice" class="module-section">
+                <div class="two-col-grid">
+                    <!-- Voice Reader -->
+                    <div class="card">
+                        <div class="card-header">
+                            <div>
+                                <h3>Voice Reader (Text-to-Speech)</h3>
+                                <p class="muted">Listen to your study notes or AI answers using Browser Speech Synthesis.</p>
+                            </div>
+                        </div>
+                        <div id="voiceReaderUnsupported" class="alert alert-warning hidden">
+                            Speech Synthesis API is not supported in this browser.
+                        </div>
+                        <div class="form-stack">
+                            <div class="form-row-2">
+                                <div class="form-group">
+                                    <label for="voiceSelect">Voice</label>
+                                    <select id="voiceSelect">
+                                        <option value="">Default Browser Voice</option>
+                                    </select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="voiceRate">Reading Speed: <strong id="voiceRateLabel">1.0x</strong></label>
+                                    <input type="range" id="voiceRate" min="0.5" max="2.0" step="0.1" value="1.0">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="voiceReaderText">Text to Read Aloud</label>
+                                <textarea id="voiceReaderText" rows="7" placeholder="Paste notes, answers, or click 'Listen Aloud' from AI Notes Summarizer..."></textarea>
+                            </div>
+                            <div class="btn-group">
+                                <button type="button" id="voicePlayBtn" class="btn btn-primary">Play</button>
+                                <button type="button" id="voicePauseBtn" class="btn btn-outline">Pause</button>
+                                <button type="button" id="voiceResumeBtn" class="btn btn-outline">Resume</button>
+                                <button type="button" id="voiceStopBtn" class="btn btn-danger-outline">Stop</button>
+                            </div>
+                            <p id="voiceStatus" class="muted">Ready to read.</p>
+                        </div>
+                    </div>
+
+                    <!-- Smart Dictation -->
+                    <div class="card">
+                        <div class="card-header">
+                            <div>
+                                <h3>Smart Dictation (Speech-to-Text)</h3>
+                                <p class="muted">Speak your notes or exam answers aloud, edit recognized text, and copy or summarize.</p>
+                            </div>
+                        </div>
+                        <div id="dictationCompatAlert" class="alert alert-warning hidden"></div>
+                        <div id="dictationErrorAlert" class="alert alert-error hidden"></div>
+                        <div class="form-stack">
+                            <div class="dictation-controls">
+                                <button type="button" id="dictateToggleBtn" class="btn btn-primary">
+                                    <span id="dictateMicDot" class="mic-dot hidden"></span>
+                                    <span id="dictateBtnLabel">Start Dictation</span>
+                                </button>
+                                <select id="dictationLang" aria-label="Dictation language">
+                                    <option value="en-US">English (US)</option>
+                                    <option value="en-IN">English (India)</option>
+                                    <option value="en-GB">English (UK)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="dictationText">Recognized Editable Text</label>
+                                <textarea id="dictationText" rows="7" placeholder="Your spoken words will appear here. You can also edit or refine the text manually..."></textarea>
+                            </div>
+                            <div class="btn-group">
+                                <button type="button" id="copyDictationBtn" class="btn btn-outline btn-sm">Copy Text</button>
+                                <button type="button" id="dictationToSummaryBtn" class="btn btn-secondary btn-sm">Send to Summarizer</button>
+                                <button type="button" id="dictationToAnalyserBtn" class="btn btn-outline btn-sm">Send to Answer Analyser</button>
+                                <button type="button" id="clearDictationBtn" class="btn btn-ghost btn-sm">Clear</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- MODULE 7: AI ANSWER ANALYSER                                   -->
+            <!-- ============================================================= -->
+            <section id="section-analyser" class="module-section">
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <h3>AI Exam Answer Analyser</h3>
+                            <p class="muted">Evaluate relevance, concept accuracy, missing points, clarity, and explanation quality.</p>
+                        </div>
+                    </div>
+                    <div id="analyserError" class="alert alert-error hidden"></div>
+                    <form id="analyserForm" class="form-stack">
+                        <div class="form-row-3">
+                            <div class="form-group">
+                                <label for="analyserSubjectInput">Subject Name</label>
+                                <input type="text" id="analyserSubjectInput" placeholder="e.g., Database Systems">
+                            </div>
+                            <div class="form-group">
+                                <label for="analyserMarksSelect">Marking Scheme</label>
+                                <select id="analyserMarksSelect">
+                                    <option value="2">2 Marks (Short Answer)</option>
+                                    <option value="5">5 Marks (Medium Answer)</option>
+                                    <option value="10" selected>10 Marks (Long Essay)</option>
+                                    <option value="16">16 Marks (Detailed Essay)</option>
+                                </select>
+                            </div>
+                            <div class="form-group">
+                                <label for="analyserDocSelect">Reference Notes (Optional)</label>
+                                <select id="analyserDocSelect" class="material-selector">
+                                    <option value="">-- Optional reference material --</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="analyserQuestionInput">Examination Question</label>
+                            <input type="text" id="analyserQuestionInput" placeholder="e.g., Explain normalization and its normal forms (1NF, 2NF, 3NF)." required>
+                        </div>
+                        <div class="form-group">
+                            <label for="analyserAnswerInput">Your Examination Answer</label>
+                            <textarea id="analyserAnswerInput" rows="7" placeholder="Paste or type your written exam answer here..." required></textarea>
+                        </div>
+                        <button type="submit" id="analyseAnswerBtn" class="btn btn-primary">
+                            <span class="btn-label">Analyse Exam Answer</span>
+                            <span class="spinner hidden"></span>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Structured Analysis Output -->
+                <div id="analyserOutputCard" class="card hidden">
+                    <div class="card-header">
+                        <div>
+                            <div class="inline-badges">
+                                <h3>Answer Evaluation Report</h3>
+                                <span id="analyserModeBadge" class="mode-badge"></span>
+                            </div>
+                            <p id="analyserNotice" class="muted"></p>
+                        </div>
+                        <div class="indicative-score-box">
+                            <span>Indicative Marks</span>
+                            <strong id="analyserScoreValue">0 / 10</strong>
+                        </div>
+                    </div>
+
+                    <div class="alert alert-warning" id="analyserDisclaimerBox">
+                        Important Disclaimer: AI-assigned marks are purely indicative for self-assessment and are NOT official examination marks.
+                    </div>
+
+                    <div id="analyserCriteriaBars" class="criteria-grid"></div>
+
+                    <div class="three-col-grid">
+                        <div class="subcard">
+                            <h4>Strengths</h4>
+                            <ul id="analyserStrengthsList" class="bullet-list"></ul>
+                        </div>
+                        <div class="subcard">
+                            <h4>Missing Concepts</h4>
+                            <ul id="analyserMissingList" class="bullet-list"></ul>
+                        </div>
+                        <div class="subcard">
+                            <h4>Suggested Improvements</h4>
+                            <ul id="analyserImprovementsList" class="bullet-list"></ul>
+                        </div>
+                    </div>
+
+                    <div class="subcard">
+                        <div class="card-header">
+                            <h4>Improved Sample Answer</h4>
+                            <button type="button" id="copySampleAnswerBtn" class="btn btn-outline btn-sm">Copy Sample Answer</button>
+                        </div>
+                        <p id="analyserSampleAnswer" class="sample-answer-text"></p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============================================================= -->
+            <!-- MODULE 8: LEARNING PERFORMANCE OVERVIEW                        -->
+            <!-- ============================================================= -->
+            <section id="section-performance" class="module-section">
+                <div class="card">
+                    <div class="card-header">
+                        <div>
+                            <div class="inline-badges">
+                                <h3>Learning Performance Overview</h3>
+                                <span class="mode-badge badge-ai">ACTUAL STUDENT DATA (Live DB)</span>
+                            </div>
+                            <p class="muted">Real metrics recorded exclusively for {{ user.full_name }}. Clearly separated from sample reference benchmarks.</p>
+                        </div>
+                        <button type="button" id="toggleSamplePerfBtn" class="btn btn-outline btn-sm">
+                            Show Sample Reference Data
+                        </button>
+                    </div>
+
+                    <div class="stats-grid">
+                        <article class="stat-card">
+                            <span class="stat-label">Completed Practice Tests</span>
+                            <strong id="perfQuizzesTaken" class="stat-value">0</strong>
+                            <small class="muted">Actual submitted MCQ tests</small>
+                        </article>
+                        <article class="stat-card">
+                            <span class="stat-label">Average MCQ Score</span>
+                            <strong id="perfAvgScore" class="stat-value text-primary">0%</strong>
+                            <small class="muted">Best: <span id="perfBestScore">0%</span></small>
+                        </article>
+                        <article class="stat-card">
+                            <span class="stat-label">Completed Topics</span>
+                            <strong id="perfCompletedTopics" class="stat-value text-success">0</strong>
+                            <small class="muted">From revision checklist</small>
+                        </article>
+                        <article class="stat-card">
+                            <span class="stat-label">Pending Topics</span>
+                            <strong id="perfPendingTopics" class="stat-value text-warning">0</strong>
+                            <small class="muted">Overall: <span id="perfOverallCompletion">0%</span></small>
+                        </article>
+                    </div>
+                </div>
+
+                <!-- Optional Clearly-Labelled Sample Reference Card -->
+                <div id="samplePerformanceCard" class="card sample-data-card hidden">
+                    <div class="card-header">
+                        <div>
+                            <div class="inline-badges">
+                                <h3>Sample Performance Reference</h3>
+                                <span class="mode-badge badge-sample">SAMPLE DATA — REFERENCE ONLY</span>
+                            </div>
+                            <p class="muted">Illustrative example metrics only. These sample figures are NOT part of your actual student record.</p>
+                        </div>
+                    </div>
+                    <div id="samplePerformanceContent"></div>
+                </div>
+
+                <div class="two-col-grid">
+                    <div class="card">
+                        <div class="card-header">
+                            <h3>Subject-Wise Progress (Actual)</h3>
+                        </div>
+                        <div id="perfSubjectsList" class="stack-list">
+                            <p class="empty-state">No subject records yet.</p>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header">
+                            <h3>MCQ Test Scores (Actual)</h3>
+                        </div>
+                        <div id="perfQuizHistoryList" class="stack-list">
+                            <p class="empty-state">No MCQ tests completed yet.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <h3>Recent Learning Activities (Actual)</h3>
+                    </div>
+                    <div id="perfActivitiesList" class="activity-list">
+                        <p class="empty-state">No activities recorded yet.</p>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+</div>
+
+<!-- Personalized Login Welcome Popup Modal -->
+<div id="welcomeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="welcomeModalGreeting">
+    <div class="modal-card">
+        <div class="modal-badge">AI Study Buddy • Personalized Greeting</div>
+        <h2 id="welcomeModalGreeting">Welcome, {{ user.full_name }}!</h2>
+        <p class="modal-subtitle">Welcome back to AI Study Buddy.</p>
+        <p id="welcomeModalMotivation" class="modal-motivation"></p>
+        <button type="button" id="welcomeContinueBtn" class="btn btn-primary btn-lg btn-block">Continue</button>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

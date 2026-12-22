@@ -1,0 +1,31 @@
+# Environment variables & secrets
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+*.env.local
+
+# Python artifacts
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+
+# SQLite database & user uploads
+database/*.db
+database/*.db-journal
+database/__pycache__/
+uploads/*
+!uploads/.gitkeep
+
+# IDE / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Vercel
+.vercel/
