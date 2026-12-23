@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Student Login — AI Study Buddy &amp; Exam Helper{% endblock %}
+{% block title %}Student Login — AI Study Buddy{% endblock %}
 {% block body_class %}auth-body{% endblock %}
 
 {% block content %}
@@ -14,26 +14,18 @@
             </span>
             <span class="brand-text">
                 <strong>AI Study Buddy</strong>
-                <small>Exam Helper</small>
+                <small>Study Smarter. Prepare Better. Achieve More.</small>
             </span>
         </a>
-        <button type="button" class="btn btn-icon theme-toggle-btn" data-theme-toggle aria-label="Toggle theme">
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="4"/>
-                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-            </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
-            </svg>
-        </button>
+        <a href="{{ url_for('register_page') }}" class="btn btn-outline btn-sm">Register</a>
     </div>
 
     <main class="auth-container">
-        <div class="auth-card">
+        <div class="auth-card glass-card">
             <div class="auth-card-header">
                 <span class="pill-badge">Student Portal</span>
                 <h1>Welcome Back</h1>
-                <p>Sign in to access your study materials, quizzes, and revision checklist.</p>
+                <p>Sign in to access your study workspace, summaries, and practice quizzes.</p>
             </div>
 
             {% if registered %}
@@ -73,28 +65,6 @@
             <div class="auth-footer">
                 <p>New to AI Study Buddy? <a href="{{ url_for('register_page') }}">Create an account</a></p>
             </div>
-
-            {% if demo_account_enabled %}
-            <div class="demo-login-box">
-                <div class="demo-login-header">
-                    <span class="pill-badge">Free Demo Access</span>
-                    <small class="muted">Instant preview with starter study materials</small>
-                </div>
-                <p class="demo-creds muted">
-                    Email: <code>{{ demo_email }}</code> &bull; Password: <code>{{ demo_password }}</code>
-                </p>
-                <button
-                    type="button"
-                    id="demoLoginBtn"
-                    class="btn btn-outline btn-block btn-sm"
-                    data-demo-email="{{ demo_email }}"
-                    data-demo-password="{{ demo_password }}"
-                >
-                    <span class="btn-label">Try Demo Student Account</span>
-                    <span class="spinner hidden" aria-hidden="true"></span>
-                </button>
-            </div>
-            {% endif %}
         </div>
     </main>
 </div>

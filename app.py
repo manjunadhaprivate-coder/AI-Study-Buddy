@@ -4,7 +4,7 @@ import os
 import uuid
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 from flask import (
@@ -20,8 +20,6 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from database.db_init import (
     BASE_DIR,
-    DEMO_USER_EMAIL,
-    DEMO_USER_PASSWORD,
     get_connection,
     get_db_path,
     get_default_upload_folder,
@@ -33,9 +31,8 @@ from database.db_init import (
     sync_student_progress,
 )
 from services.ai_service import (
-    analyse_exam_answer,
+    InsufficientMaterialError,
     generate_mcqs,
-    generate_revision_checklist,
     generate_study_notes,
     generate_two_mark_questions,
     get_ai_status,
@@ -66,11 +63,11 @@ if not os.getenv("VERCEL"):
 
 
 def _resolve_secret_key() -> str:
-    """Resolve Flask secret key from env or derive a stable demo fallback for stateless serverless."""
+    """Resolve Flask secret key from environment or derive a stable fallback for stateless hosts."""
     configured = (os.getenv("FLASK_SECRET_KEY") or "").strip()
     if configured:
         return configured
-    seed = f"ai-study-buddy-ps02:{os.getenv('VERCEL_PROJECT_ID', 'free-demo')}"
+    seed = f"ai-study-buddy:{os.getenv('VERCEL_PROJECT_ID', 'local-session-secret')}"
     return hashlib.sha256(seed.encode("utf-8")).hexdigest()
 
 
@@ -128,8 +125,6 @@ def _resolve_source_text(
             (doc_id_int, user_id),
         ).fetchone()
         if not doc:
-            # On ephemeral serverless instances (/tmp), if browser already provided source_text,
-            # allow processing to proceed seamlessly while blocking empty cross-user ID probes.
             if serverless_mode and len(cleaned) >= 15:
                 return cleaned, None, None
             raise LookupError("Selected document was not found for your account.")
@@ -138,70 +133,115 @@ def _resolve_source_text(
             return str(doc["extracted_text"]), doc_id_int, doc_subject
 
     if len(cleaned) < 15:
-        raise ValueError("Please provide at least 15 characters of study notes, syllabus topics, or select an uploaded document.")
+        raise ValueError("Please provide at least 15 characters of study notes, syllabus topics, or select an uploaded PDF.")
     return cleaned, doc_id_int, doc_subject
 
 
-def _build_checklist_payload(conn, user_id: int) -> Dict[str, Any]:
-    """Fetch user's revision checklist items grouped with completion statistics."""
-    rows = conn.execute(
-        """
-        SELECT id, subject_name, unit_name, topic_title, is_completed, source_type, generation_mode, created_at, updated_at
-        FROM revision_checklist
-        WHERE user_id = ?
-        ORDER BY LOWER(subject_name) ASC, LOWER(unit_name) ASC, id ASC
-        """,
+def _build_subject_performance(conn, user_id: int) -> List[Dict[str, Any]]:
+    """Build real per-subject performance metrics solely from the student's actual database records."""
+    subjects = conn.execute(
+        "SELECT name FROM subjects WHERE user_id = ? ORDER BY LOWER(name) ASC",
         (user_id,),
     ).fetchall()
 
-    items = [
-        {
-            "id": int(r["id"]),
-            "subject_name": r["subject_name"],
-            "unit_name": r["unit_name"],
-            "topic_title": r["topic_title"],
-            "is_completed": bool(r["is_completed"]),
-            "source_type": r["source_type"],
-            "generation_mode": r["generation_mode"],
-            "created_at": r["created_at"],
-            "updated_at": r["updated_at"],
-        }
-        for r in rows
-    ]
+    results: List[Dict[str, Any]] = []
+    for row in subjects:
+        subj = row["name"]
+        pdf_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM uploaded_documents WHERE user_id = ? AND LOWER(subject_name) = LOWER(?) AND source_type = 'pdf'",
+                (user_id, subj),
+            ).fetchone()[0]
+            or 0
+        )
+        notes_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM uploaded_documents WHERE user_id = ? AND LOWER(subject_name) = LOWER(?) AND source_type = 'pasted'",
+                (user_id, subj),
+            ).fetchone()[0]
+            or 0
+        )
+        summary_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM study_notes WHERE user_id = ? AND LOWER(subject_name) = LOWER(?)",
+                (user_id, subj),
+            ).fetchone()[0]
+            or 0
+        )
+        question_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM generated_questions WHERE user_id = ? AND LOWER(subject_name) = LOWER(?)",
+                (user_id, subj),
+            ).fetchone()[0]
+            or 0
+        )
+        quiz_row = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS quizzes_taken,
+                COALESCE(AVG(score_percent), 0.0) AS avg_quiz_score,
+                COALESCE(MAX(score_percent), 0.0) AS best_quiz_score
+            FROM quiz_results
+            WHERE user_id = ? AND LOWER(subject_name) = LOWER(?)
+            """,
+            (user_id, subj),
+        ).fetchone()
+        quizzes_taken = int(quiz_row["quizzes_taken"] or 0)
+        avg_score = round(float(quiz_row["avg_quiz_score"] or 0.0), 1)
+        best_score = round(float(quiz_row["best_quiz_score"] or 0.0), 1)
 
-    total = len(items)
-    completed = sum(1 for item in items if item["is_completed"])
-    pending = total - completed
-    completion_percent = round((completed / total) * 100, 1) if total > 0 else 0.0
+        total_items = pdf_count + notes_count + summary_count + question_count + quizzes_taken
+        if total_items == 0:
+            continue
 
-    by_subject: Dict[str, Dict[str, Any]] = {}
-    for item in items:
-        subj = item["subject_name"]
-        if subj not in by_subject:
-            by_subject[subj] = {"subject_name": subj, "total": 0, "completed": 0, "pending": 0, "percent": 0.0}
-        by_subject[subj]["total"] += 1
-        if item["is_completed"]:
-            by_subject[subj]["completed"] += 1
+        # Honest progress percentage: quiz average if quizzes exist, else workflow readiness
+        if quizzes_taken > 0:
+            progress_percent = avg_score
         else:
-            by_subject[subj]["pending"] += 1
+            stages_done = sum(1 for c in (pdf_count + notes_count, summary_count, question_count) if c > 0)
+            progress_percent = round((stages_done / 4.0) * 100.0, 1)
 
-    for stats in by_subject.values():
-        stats["percent"] = round((stats["completed"] / stats["total"]) * 100, 1) if stats["total"] > 0 else 0.0
+        results.append(
+            {
+                "subject_name": subj,
+                "pdf_count": pdf_count,
+                "notes_count": notes_count,
+                "summary_count": summary_count,
+                "question_count": question_count,
+                "quizzes_taken": quizzes_taken,
+                "avg_quiz_score": avg_score,
+                "best_quiz_score": best_score,
+                "progress_percent": progress_percent,
+            }
+        )
+    return results
 
-    return {
-        "items": items,
-        "summary": {
-            "total": total,
-            "completed": completed,
-            "pending": pending,
-            "completion_percent": completion_percent,
-        },
-        "subject_breakdown": list(by_subject.values()),
-    }
+
+def _compute_overall_progress(
+    total_materials: int,
+    total_summaries: int,
+    total_two_mark: int,
+    total_quizzes: int,
+    avg_quiz_score: float,
+) -> float:
+    """Compute honest study progress percentage from real student activity across the 4 study modules."""
+    if total_materials + total_summaries + total_two_mark + total_quizzes == 0:
+        return 0.0
+
+    score = 0.0
+    if total_materials > 0:
+        score += 25.0
+    if total_summaries > 0:
+        score += 25.0
+    if total_two_mark > 0:
+        score += 25.0
+    if total_quizzes > 0:
+        score += 25.0 * (max(0.0, min(avg_quiz_score, 100.0)) / 100.0)
+    return round(score, 1)
 
 
 def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
-    """Create and configure the Flask application for both local and Vercel serverless execution."""
+    """Create and configure the Flask application for local and serverless execution."""
     app = Flask(
         __name__,
         template_folder=str(BASE_DIR / "templates"),
@@ -251,9 +291,6 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             "ai_status": get_ai_status(),
             "max_upload_mb": round(app.config["MAX_CONTENT_LENGTH"] / (1024 * 1024), 1),
             "is_serverless": bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
-            "demo_account_enabled": os.getenv("SEED_DEMO_USER", "true").strip().lower() != "false",
-            "demo_email": DEMO_USER_EMAIL,
-            "demo_password": DEMO_USER_PASSWORD,
         }
 
     @app.errorhandler(RequestEntityTooLarge)
@@ -371,7 +408,6 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             )
             conn.commit()
 
-            # Store signed registration continuity digest in HttpOnly session for serverless cold starts
             if app.config.get("SERVERLESS_MODE") or is_serverless_env():
                 session["demo_reg_ticket"] = {
                     "id": new_user_id,
@@ -473,7 +509,102 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         return jsonify({"authenticated": True, "user": user, "ai_status": get_ai_status()})
 
     # =========================================================================
-    # Module 1: Dashboard Overview API
+    # User Profile & Settings API
+    # =========================================================================
+
+    @app.route("/api/profile", methods=["GET"])
+    @login_required
+    def api_get_profile():
+        user = load_current_user()
+        return jsonify({"profile": user, "ai_status": get_ai_status()})
+
+    @app.route("/api/profile", methods=["PATCH"])
+    @login_required
+    @csrf_protected
+    def api_update_profile():
+        user = load_current_user()
+        user_id = int(user["id"])
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
+        ok_name, name_or_err = validate_full_name(data.get("full_name", user["full_name"]))
+        if not ok_name:
+            return jsonify({"error": name_or_err}), 400
+
+        study_goal = " ".join((data.get("study_goal") or "").strip().split())[:160]
+        preferred_subject = " ".join((data.get("preferred_subject") or "").strip().split())[:80]
+
+        conn = get_connection(app.config["DATABASE_PATH"])
+        try:
+            conn.execute(
+                """
+                UPDATE users
+                SET full_name = ?, study_goal = ?, preferred_subject = ?
+                WHERE id = ?
+                """,
+                (name_or_err, study_goal, preferred_subject, user_id),
+            )
+            log_activity(
+                conn,
+                user_id,
+                "settings",
+                "Updated profile settings",
+                f"Name: {name_or_err}" + (f" • Subject: {preferred_subject}" if preferred_subject else ""),
+                preferred_subject or "General",
+            )
+            conn.commit()
+            session["user_name"] = name_or_err
+
+            updated = conn.execute(
+                "SELECT id, full_name, email, study_goal, preferred_subject, created_at, last_login_at FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            return jsonify({"message": "Profile settings saved.", "profile": dict(updated)})
+        finally:
+            conn.close()
+
+    @app.route("/api/profile/password", methods=["POST"])
+    @login_required
+    @csrf_protected
+    def api_change_password():
+        user_id = int(load_current_user()["id"])
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
+        current_pw = data.get("current_password", "")
+        new_pw = data.get("new_password", "")
+        confirm_pw = data.get("confirm_new_password", "")
+
+        if not current_pw:
+            return jsonify({"error": "Current password is required."}), 400
+
+        ok_pw, pw_err = validate_password_strength(new_pw)
+        if not ok_pw:
+            return jsonify({"error": pw_err}), 400
+
+        if new_pw != confirm_pw:
+            return jsonify({"error": "New password and confirmation do not match."}), 400
+
+        conn = get_connection(app.config["DATABASE_PATH"])
+        try:
+            row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user_id,)).fetchone()
+            if not row or not verify_password(row["password_hash"], current_pw):
+                return jsonify({"error": "Current password is incorrect."}), 401
+
+            conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (hash_password(new_pw), user_id),
+            )
+            log_activity(conn, user_id, "settings", "Changed account password", "Password updated securely", "General")
+            conn.commit()
+            return jsonify({"message": "Password updated successfully."})
+        finally:
+            conn.close()
+
+    # =========================================================================
+    # Module 1: Student Dashboard Overview API
     # =========================================================================
 
     @app.route("/api/dashboard/overview", methods=["GET"])
@@ -487,29 +618,32 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             sync_student_progress(conn, user_id)
             conn.commit()
 
-            checklist_data = _build_checklist_payload(conn, user_id)
-            subject_rows = conn.execute(
-                """
-                SELECT subject_name, total_topics, completed_topics, pending_topics,
-                       progress_percent, quizzes_taken, avg_quiz_score, updated_at
-                FROM student_progress
-                WHERE user_id = ?
-                ORDER BY LOWER(subject_name) ASC
-                """,
-                (user_id,),
-            ).fetchall()
-
             counts = conn.execute(
                 """
                 SELECT
-                    (SELECT COUNT(*) FROM subjects WHERE user_id = ?) AS total_subjects,
-                    (SELECT COUNT(*) FROM uploaded_documents WHERE user_id = ?) AS total_documents,
-                    (SELECT COUNT(*) FROM study_notes WHERE user_id = ?) AS total_notes,
+                    (SELECT COUNT(*) FROM uploaded_documents WHERE user_id = ? AND source_type = 'pdf') AS total_pdfs,
+                    (SELECT COUNT(*) FROM uploaded_documents WHERE user_id = ?) AS total_materials,
+                    (SELECT COUNT(*) FROM study_notes WHERE user_id = ?) AS total_summaries,
                     (SELECT COUNT(*) FROM generated_questions WHERE user_id = ?) AS total_two_mark,
-                    (SELECT COUNT(*) FROM quiz_results WHERE user_id = ?) AS total_quizzes
+                    (SELECT COUNT(*) FROM quiz_results WHERE user_id = ?) AS total_quizzes,
+                    (SELECT COALESCE(AVG(score_percent), 0.0) FROM quiz_results WHERE user_id = ?) AS avg_score,
+                    (SELECT COALESCE(MAX(score_percent), 0.0) FROM quiz_results WHERE user_id = ?) AS best_score
                 """,
-                (user_id, user_id, user_id, user_id, user_id),
+                (user_id, user_id, user_id, user_id, user_id, user_id, user_id),
             ).fetchone()
+
+            total_pdfs = int(counts["total_pdfs"] or 0)
+            total_materials = int(counts["total_materials"] or 0)
+            total_summaries = int(counts["total_summaries"] or 0)
+            total_two_mark = int(counts["total_two_mark"] or 0)
+            total_quizzes = int(counts["total_quizzes"] or 0)
+            avg_score = round(float(counts["avg_score"] or 0.0), 1)
+            best_score = round(float(counts["best_score"] or 0.0), 1)
+
+            progress_pct = _compute_overall_progress(
+                total_materials, total_summaries, total_two_mark, total_quizzes, avg_score
+            )
+            subject_progress = _build_subject_performance(conn, user_id)
 
             activities = conn.execute(
                 """
@@ -517,32 +651,32 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 FROM learning_activities
                 WHERE user_id = ?
                 ORDER BY id DESC
-                LIMIT 12
+                LIMIT 10
                 """,
                 (user_id,),
             ).fetchall()
 
-            summary = checklist_data["summary"]
             return jsonify(
                 {
                     "user": {
                         "id": user_id,
                         "full_name": user["full_name"],
                         "email": user["email"],
+                        "study_goal": user.get("study_goal", ""),
+                        "preferred_subject": user.get("preferred_subject", ""),
                     },
-                    "ai_status": get_ai_status(),
                     "stats": {
-                        "total_subjects": int(counts["total_subjects"] or 0),
-                        "total_topics": summary["total"],
-                        "completed_topics": summary["completed"],
-                        "pending_topics": summary["pending"],
-                        "progress_percent": summary["completion_percent"],
-                        "total_documents": int(counts["total_documents"] or 0),
-                        "total_notes": int(counts["total_notes"] or 0),
-                        "total_two_mark_questions": int(counts["total_two_mark"] or 0),
-                        "total_quizzes": int(counts["total_quizzes"] or 0),
+                        "total_pdfs": total_pdfs,
+                        "total_materials": total_materials,
+                        "total_summaries": total_summaries,
+                        "total_two_mark_questions": total_two_mark,
+                        "total_mcq_tests": total_quizzes,
+                        "total_subjects": len(subject_progress),
+                        "average_quiz_score": avg_score,
+                        "highest_quiz_score": best_score,
+                        "progress_percent": progress_pct,
                     },
-                    "subjects": [dict(r) for r in subject_rows],
+                    "subjects": subject_progress,
                     "recent_activities": [dict(r) for r in activities],
                 }
             )
@@ -550,7 +684,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             conn.close()
 
     # =========================================================================
-    # Module 2: PDF Upload & Pasted Notes API
+    # Module 2: PDF Upload, Pasted Notes & AI Summarizer API
     # =========================================================================
 
     @app.route("/api/materials", methods=["GET"])
@@ -615,6 +749,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                     candidate.unlink()
 
             conn.execute("DELETE FROM uploaded_documents WHERE id = ? AND user_id = ?", (doc_id, user_id))
+            sync_student_progress(conn, user_id)
             conn.commit()
             return jsonify({"message": "Study material deleted."})
         finally:
@@ -733,7 +868,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 conn,
                 user_id,
                 "pdf_upload",
-                f"Saved lecture notes: {title}",
+                f"Saved notes: {title}",
                 f"Saved {len(content)} characters under {canonical_subject}",
                 canonical_subject,
             )
@@ -742,7 +877,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             return (
                 jsonify(
                     {
-                        "message": "Lecture notes saved to your study workspace.",
+                        "message": "Lecture notes saved to your workspace.",
                         "material": {
                             "id": doc_id,
                             "subject_name": canonical_subject,
@@ -758,10 +893,6 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             )
         finally:
             conn.close()
-
-    # =========================================================================
-    # Module 3: AI Notes Summarizer API
-    # =========================================================================
 
     @app.route("/api/notes", methods=["GET"])
     @login_required
@@ -810,15 +941,14 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                     data.get("source_text"),
                     serverless_mode=bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
                 )
+                subject_id, canonical_subject = get_or_create_subject(
+                    conn, user_id, subject_input or doc_subject or "General"
+                )
+                result = generate_study_notes(source_text, canonical_subject, title)
             except LookupError as exc:
                 return jsonify({"error": str(exc)}), 404
-            except ValueError as exc:
+            except (ValueError, InsufficientMaterialError) as exc:
                 return jsonify({"error": str(exc)}), 400
-
-            subject_id, canonical_subject = get_or_create_subject(
-                conn, user_id, subject_input or doc_subject or "General"
-            )
-            result = generate_study_notes(source_text, canonical_subject, title)
 
             cursor = conn.execute(
                 """
@@ -847,8 +977,8 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 conn,
                 user_id,
                 "notes_summary",
-                f"Generated study notes: {result['title']}",
-                f"{result['provider_label']} • {canonical_subject}",
+                f"Generated summary: {result['title']}",
+                f"{canonical_subject}",
                 canonical_subject,
             )
             sync_student_progress(conn, user_id)
@@ -882,15 +1012,16 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         conn = get_connection(app.config["DATABASE_PATH"])
         try:
             cur = conn.execute("DELETE FROM study_notes WHERE id = ? AND user_id = ?", (note_id, user_id))
+            sync_student_progress(conn, user_id)
             conn.commit()
             if cur.rowcount == 0:
                 return jsonify({"error": "Study note not found."}), 404
-            return jsonify({"message": "Note deleted."})
+            return jsonify({"message": "Summary deleted."})
         finally:
             conn.close()
 
     # =========================================================================
-    # Module 4: 2-Mark Question Generator API
+    # Module 3: 2-Mark Question Generator API
     # =========================================================================
 
     @app.route("/api/two-mark", methods=["GET"])
@@ -939,15 +1070,14 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                     data.get("source_text"),
                     serverless_mode=bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
                 )
+                subject_id, canonical_subject = get_or_create_subject(
+                    conn, user_id, subject_input or doc_subject or "General"
+                )
+                result = generate_two_mark_questions(source_text, canonical_subject, unit_name, count)
             except LookupError as exc:
                 return jsonify({"error": str(exc)}), 404
-            except ValueError as exc:
+            except (ValueError, InsufficientMaterialError) as exc:
                 return jsonify({"error": str(exc)}), 400
-
-            subject_id, canonical_subject = get_or_create_subject(
-                conn, user_id, subject_input or doc_subject or "General"
-            )
-            result = generate_two_mark_questions(source_text, canonical_subject, unit_name, count)
 
             saved_items = []
             for item in result["questions"]:
@@ -988,8 +1118,8 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 conn,
                 user_id,
                 "two_mark_qa",
-                f"Generated {len(saved_items)} 2-mark questions ({canonical_subject})",
-                f"{unit_name} • {result['provider_label']}",
+                f"Generated {len(saved_items)} 2-mark questions",
+                f"{canonical_subject} • {unit_name}",
                 canonical_subject,
             )
             sync_student_progress(conn, user_id)
@@ -1019,6 +1149,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         conn = get_connection(app.config["DATABASE_PATH"])
         try:
             cur = conn.execute("DELETE FROM generated_questions WHERE id = ? AND user_id = ?", (q_id, user_id))
+            sync_student_progress(conn, user_id)
             conn.commit()
             if cur.rowcount == 0:
                 return jsonify({"error": "Question not found."}), 404
@@ -1027,7 +1158,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             conn.close()
 
     # =========================================================================
-    # Module 5: Randomized MCQ Generator & Quiz API
+    # Module 4: Randomized MCQ Generator & Quiz API
     # =========================================================================
 
     @app.route("/api/mcq/generate", methods=["POST"])
@@ -1055,31 +1186,32 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                     data.get("source_text"),
                     serverless_mode=bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
                 )
+                _sid, canonical_subject = get_or_create_subject(
+                    conn, user_id, subject_input or doc_subject or "General"
+                )
+                result = generate_mcqs(source_text, canonical_subject, count)
             except LookupError as exc:
                 return jsonify({"error": str(exc)}), 404
-            except ValueError as exc:
+            except (ValueError, InsufficientMaterialError) as exc:
                 return jsonify({"error": str(exc)}), 400
 
-            _sid, canonical_subject = get_or_create_subject(
-                conn, user_id, subject_input or doc_subject or "General"
-            )
-            result = generate_mcqs(source_text, canonical_subject, count)
             quiz_session_id = uuid.uuid4().hex
-
             public_questions = []
             for item in result["questions"]:
+                topic_label = item.get("topic_label") or canonical_subject
                 cursor = conn.execute(
                     """
                     INSERT INTO mcq_questions (
-                        user_id, quiz_session_id, subject_name, question_text,
+                        user_id, quiz_session_id, subject_name, topic_label, question_text,
                         options_json, correct_answer, explanation, generation_mode
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         user_id,
                         quiz_session_id,
                         canonical_subject,
+                        topic_label,
                         item["question"],
                         json.dumps(item["options"]),
                         item["correct_answer"],
@@ -1092,6 +1224,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                         "id": int(cursor.lastrowid),
                         "question": item["question"],
                         "options": item["options"],
+                        "topic_label": topic_label,
                     }
                 )
 
@@ -1124,16 +1257,19 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             return err_resp
 
         quiz_session_id = (data.get("quiz_session_id") or "").strip()
-        user_answers = data.get("answers") or {}
+        user_answers = data.get("answers")
+        if user_answers is None:
+            user_answers = {}
 
         if not quiz_session_id or not isinstance(user_answers, dict):
-            return jsonify({"error": "Quiz session ID and answers are required."}), 400
+            return jsonify({"error": "Quiz session ID and valid answers map are required."}), 400
 
         conn = get_connection(app.config["DATABASE_PATH"])
         try:
             q_rows = conn.execute(
                 """
-                SELECT id, subject_name, question_text, options_json, correct_answer, explanation, generation_mode
+                SELECT id, subject_name, topic_label, question_text, options_json,
+                       correct_answer, explanation, generation_mode
                 FROM mcq_questions
                 WHERE user_id = ? AND quiz_session_id = ?
                 ORDER BY id ASC
@@ -1157,23 +1293,37 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
 
             total_questions = len(q_rows)
             correct_count = 0
+            unanswered_count = 0
+            incorrect_count = 0
             review = []
 
             for row in q_rows:
                 qid_str = str(row["id"])
-                selected = str(user_answers.get(qid_str, user_answers.get(row["id"], "")) or "")
+                selected = str(user_answers.get(qid_str, user_answers.get(row["id"], "")) or "").strip()
                 correct_ans = str(row["correct_answer"])
-                is_correct = selected == correct_ans
-                if is_correct:
+                is_unanswered = selected == ""
+                is_correct = (not is_unanswered) and (selected == correct_ans)
+
+                if is_unanswered:
+                    unanswered_count += 1
+                    status = "unanswered"
+                elif is_correct:
                     correct_count += 1
+                    status = "correct"
+                else:
+                    incorrect_count += 1
+                    status = "incorrect"
+
                 review.append(
                     {
                         "question_id": int(row["id"]),
                         "question": row["question_text"],
+                        "topic_label": row["topic_label"] or canonical_subject,
                         "options": json.loads(row["options_json"]),
                         "selected_answer": selected,
                         "correct_answer": correct_ans,
                         "is_correct": is_correct,
+                        "status": status,
                         "explanation": row["explanation"],
                     }
                 )
@@ -1207,7 +1357,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 user_id,
                 "mcq_quiz",
                 f"Completed {canonical_subject} MCQ Quiz ({correct_count}/{total_questions})",
-                f"Scored {score_percent}%",
+                f"Score: {score_percent}%",
                 canonical_subject,
             )
             sync_student_progress(conn, user_id)
@@ -1221,8 +1371,9 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                         "subject_name": canonical_subject,
                         "total_questions": total_questions,
                         "correct_count": correct_count,
+                        "incorrect_count": incorrect_count,
+                        "unanswered_count": unanswered_count,
                         "score_percent": score_percent,
-                        "generation_mode": generation_mode,
                         "review": review,
                     }
                 }
@@ -1239,7 +1390,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             rows = conn.execute(
                 """
                 SELECT id, quiz_session_id, subject_name, total_questions, correct_count,
-                       score_percent, generation_mode, completed_at
+                       score_percent, completed_at
                 FROM quiz_results
                 WHERE user_id = ?
                 ORDER BY id DESC
@@ -1251,267 +1402,51 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         finally:
             conn.close()
 
-    # =========================================================================
-    # Quick Revision Checklist API
-    # =========================================================================
-
-    @app.route("/api/checklist", methods=["GET"])
+    @app.route("/api/mcq/results/<int:result_id>", methods=["GET"])
     @login_required
-    def api_get_checklist():
+    def api_mcq_result_detail(result_id: int):
         user_id = int(load_current_user()["id"])
-        conn = get_connection(app.config["DATABASE_PATH"])
-        try:
-            return jsonify(_build_checklist_payload(conn, user_id))
-        finally:
-            conn.close()
-
-    @app.route("/api/checklist/generate", methods=["POST"])
-    @login_required
-    @csrf_protected
-    def api_generate_checklist():
-        user_id = int(load_current_user()["id"])
-        data, err_resp = _get_request_payload()
-        if err_resp:
-            return err_resp
-
-        subject_input = data.get("subject_name", "")
-        source_type = data.get("source_type") or ("pdf" if data.get("document_id") else "manual")
-
-        conn = get_connection(app.config["DATABASE_PATH"])
-        try:
-            try:
-                source_text, _doc_id, doc_subject = _resolve_source_text(
-                    conn,
-                    user_id,
-                    data.get("document_id"),
-                    data.get("source_text"),
-                    serverless_mode=bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
-                )
-            except LookupError as exc:
-                return jsonify({"error": str(exc)}), 404
-            except ValueError as exc:
-                return jsonify({"error": str(exc)}), 400
-
-            subject_id, canonical_subject = get_or_create_subject(
-                conn, user_id, subject_input or doc_subject or "General"
-            )
-            result = generate_revision_checklist(source_text, canonical_subject)
-
-            existing_rows = conn.execute(
-                """
-                SELECT LOWER(unit_name) AS u, LOWER(topic_title) AS t
-                FROM revision_checklist
-                WHERE user_id = ? AND LOWER(subject_name) = LOWER(?)
-                """,
-                (user_id, canonical_subject),
-            ).fetchall()
-            existing_keys = {(r["u"], r["t"]) for r in existing_rows}
-
-            added_count = 0
-            for item in result["items"]:
-                key = (item["unit_name"].lower(), item["topic_title"].lower())
-                if key in existing_keys:
-                    continue
-                existing_keys.add(key)
-                conn.execute(
-                    """
-                    INSERT INTO revision_checklist (
-                        user_id, subject_id, subject_name, unit_name, topic_title,
-                        is_completed, source_type, generation_mode
-                    )
-                    VALUES (?, ?, ?, ?, ?, 0, ?, ?)
-                    """,
-                    (
-                        user_id,
-                        subject_id,
-                        canonical_subject,
-                        item["unit_name"],
-                        item["topic_title"],
-                        source_type,
-                        result["mode"],
-                    ),
-                )
-                added_count += 1
-
-            log_activity(
-                conn,
-                user_id,
-                "checklist",
-                f"Generated revision checklist for {canonical_subject}",
-                f"Added {added_count} topic(s) • {result['provider_label']}",
-                canonical_subject,
-            )
-            sync_student_progress(conn, user_id)
-            conn.commit()
-
-            payload = _build_checklist_payload(conn, user_id)
-            payload["added_count"] = added_count
-            payload["generation_mode"] = result["mode"]
-            payload["provider_label"] = result["provider_label"]
-            payload["notice"] = result.get("notice")
-            return jsonify(payload), 201
-        finally:
-            conn.close()
-
-    @app.route("/api/checklist/items", methods=["POST"])
-    @login_required
-    @csrf_protected
-    def api_add_checklist_item():
-        user_id = int(load_current_user()["id"])
-        data, err_resp = _get_request_payload()
-        if err_resp:
-            return err_resp
-
-        topic_title = " ".join((data.get("topic_title") or "").strip().split())[:150]
-        unit_name = " ".join((data.get("unit_name") or "Unit 1").strip().split())[:60] or "Unit 1"
-        subject_input = data.get("subject_name", "General")
-
-        if len(topic_title) < 2:
-            return jsonify({"error": "Topic title must be at least 2 characters."}), 400
-
-        conn = get_connection(app.config["DATABASE_PATH"])
-        try:
-            subject_id, canonical_subject = get_or_create_subject(conn, user_id, subject_input)
-            conn.execute(
-                """
-                INSERT INTO revision_checklist (
-                    user_id, subject_id, subject_name, unit_name, topic_title,
-                    is_completed, source_type, generation_mode
-                )
-                VALUES (?, ?, ?, ?, ?, 0, 'manual', 'manual')
-                """,
-                (user_id, subject_id, canonical_subject, unit_name, topic_title),
-            )
-            sync_student_progress(conn, user_id)
-            conn.commit()
-            return jsonify(_build_checklist_payload(conn, user_id)), 201
-        finally:
-            conn.close()
-
-    @app.route("/api/checklist/items/<int:item_id>", methods=["PATCH"])
-    @login_required
-    @csrf_protected
-    def api_toggle_checklist_item(item_id: int):
-        user_id = int(load_current_user()["id"])
-        data, err_resp = _get_request_payload()
-        if err_resp:
-            return err_resp
-
-        if "is_completed" not in data:
-            return jsonify({"error": "is_completed boolean is required."}), 400
-
-        completed_int = 1 if bool(data["is_completed"]) else 0
         conn = get_connection(app.config["DATABASE_PATH"])
         try:
             row = conn.execute(
-                "SELECT id, subject_name, topic_title FROM revision_checklist WHERE id = ? AND user_id = ?",
-                (item_id, user_id),
+                """
+                SELECT id, quiz_session_id, subject_name, total_questions, correct_count,
+                       score_percent, answers_json, completed_at
+                FROM quiz_results
+                WHERE id = ? AND user_id = ?
+                """,
+                (result_id, user_id),
             ).fetchone()
             if not row:
-                return jsonify({"error": "Checklist item not found."}), 404
+                return jsonify({"error": "Quiz result not found."}), 404
 
-            conn.execute(
-                "UPDATE revision_checklist SET is_completed = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
-                (completed_int, item_id, user_id),
-            )
-            if completed_int == 1:
-                log_activity(
-                    conn,
-                    user_id,
-                    "checklist",
-                    f"Completed topic: {row['topic_title']}",
-                    f"Marked complete in {row['subject_name']}",
-                    row["subject_name"],
-                )
-            sync_student_progress(conn, user_id)
-            conn.commit()
-            return jsonify(_build_checklist_payload(conn, user_id))
-        finally:
-            conn.close()
+            review = json.loads(row["answers_json"] or "[]")
+            unanswered_count = sum(1 for r in review if not (r.get("selected_answer") or "").strip())
+            correct_count = int(row["correct_count"])
+            total_questions = int(row["total_questions"])
+            incorrect_count = max(total_questions - correct_count - unanswered_count, 0)
 
-    @app.route("/api/checklist/items/<int:item_id>", methods=["DELETE"])
-    @login_required
-    @csrf_protected
-    def api_delete_checklist_item(item_id: int):
-        user_id = int(load_current_user()["id"])
-        conn = get_connection(app.config["DATABASE_PATH"])
-        try:
-            cur = conn.execute(
-                "DELETE FROM revision_checklist WHERE id = ? AND user_id = ?",
-                (item_id, user_id),
+            return jsonify(
+                {
+                    "result": {
+                        "id": int(row["id"]),
+                        "quiz_session_id": row["quiz_session_id"],
+                        "subject_name": row["subject_name"],
+                        "total_questions": total_questions,
+                        "correct_count": correct_count,
+                        "incorrect_count": incorrect_count,
+                        "unanswered_count": unanswered_count,
+                        "score_percent": float(row["score_percent"]),
+                        "completed_at": row["completed_at"],
+                        "review": review,
+                    }
+                }
             )
-            if cur.rowcount == 0:
-                return jsonify({"error": "Checklist item not found."}), 404
-            sync_student_progress(conn, user_id)
-            conn.commit()
-            return jsonify(_build_checklist_payload(conn, user_id))
         finally:
             conn.close()
 
     # =========================================================================
-    # Module 7: AI Answer Analyser API
-    # =========================================================================
-
-    @app.route("/api/answer-analyser/evaluate", methods=["POST"])
-    @login_required
-    @csrf_protected
-    def api_analyse_answer():
-        user_id = int(load_current_user()["id"])
-        data, err_resp = _get_request_payload()
-        if err_resp:
-            return err_resp
-
-        question_text = (data.get("question_text") or "").strip()
-        student_answer = (data.get("student_answer") or "").strip()
-        reference_notes = (data.get("reference_notes") or "").strip()
-        subject_name = normalize_subject_name(data.get("subject_name"))
-
-        try:
-            max_marks = int(data.get("max_marks", 10))
-        except (TypeError, ValueError):
-            max_marks = 10
-
-        if len(question_text) < 5:
-            return jsonify({"error": "Please enter the examination question (at least 5 characters)."}), 400
-        if len(student_answer) < 10:
-            return jsonify({"error": "Please paste your answer (at least 10 characters) for analysis."}), 400
-
-        raw_doc_id = data.get("document_id")
-        doc_id_int: Optional[int] = None
-        if raw_doc_id not in (None, "", 0, "0"):
-            try:
-                doc_id_int = int(raw_doc_id)
-            except (TypeError, ValueError):
-                return jsonify({"error": "Invalid document ID provided."}), 400
-
-        conn = get_connection(app.config["DATABASE_PATH"])
-        try:
-            if doc_id_int is not None and not reference_notes:
-                doc = conn.execute(
-                    "SELECT extracted_text, subject_name FROM uploaded_documents WHERE id = ? AND user_id = ?",
-                    (doc_id_int, user_id),
-                ).fetchone()
-                if doc:
-                    reference_notes = doc["extracted_text"]
-                    if subject_name == "General":
-                        subject_name = doc["subject_name"]
-
-            analysis = analyse_exam_answer(question_text, student_answer, max_marks, reference_notes)
-            log_activity(
-                conn,
-                user_id,
-                "answer_analysis",
-                f"Analysed {analysis['max_marks']}-mark exam answer",
-                f"Indicative score: {analysis['indicative_marks']}/{analysis['max_marks']} ({analysis['provider_label']})",
-                subject_name,
-            )
-            conn.commit()
-            return jsonify({"analysis": analysis})
-        finally:
-            conn.close()
-
-    # =========================================================================
-    # Module 8: Learning Performance Overview API
+    # Module 5: Learning Performance Overview API
     # =========================================================================
 
     @app.route("/api/performance", methods=["GET"])
@@ -1523,11 +1458,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             sync_student_progress(conn, user_id)
             conn.commit()
 
-            checklist_data = _build_checklist_payload(conn, user_id)
             quiz_rows = conn.execute(
                 """
                 SELECT id, quiz_session_id, subject_name, total_questions, correct_count,
-                       score_percent, generation_mode, completed_at
+                       score_percent, completed_at
                 FROM quiz_results
                 WHERE user_id = ?
                 ORDER BY id DESC
@@ -1535,16 +1469,15 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 (user_id,),
             ).fetchall()
 
-            subject_rows = conn.execute(
+            counts = conn.execute(
                 """
-                SELECT subject_name, total_topics, completed_topics, pending_topics,
-                       progress_percent, quizzes_taken, avg_quiz_score, updated_at
-                FROM student_progress
-                WHERE user_id = ?
-                ORDER BY LOWER(subject_name) ASC
+                SELECT
+                    (SELECT COUNT(*) FROM uploaded_documents WHERE user_id = ? AND source_type = 'pdf') AS total_pdfs,
+                    (SELECT COUNT(*) FROM study_notes WHERE user_id = ?) AS total_summaries,
+                    (SELECT COUNT(*) FROM generated_questions WHERE user_id = ?) AS total_two_mark
                 """,
-                (user_id,),
-            ).fetchall()
+                (user_id, user_id, user_id),
+            ).fetchone()
 
             activities = conn.execute(
                 """
@@ -1560,41 +1493,33 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             scores = [float(r["score_percent"]) for r in quiz_rows]
             avg_score = round(sum(scores) / len(scores), 1) if scores else 0.0
             best_score = round(max(scores), 1) if scores else 0.0
+            subject_progress = _build_subject_performance(conn, user_id)
+
+            quiz_list = [dict(r) for r in quiz_rows]
+            score_trend = [
+                {
+                    "label": q["subject_name"][:14],
+                    "score_percent": float(q["score_percent"]),
+                    "completed_at": q["completed_at"],
+                }
+                for q in reversed(quiz_list[:10])
+            ]
 
             return jsonify(
                 {
                     "data_source": "ACTUAL_STUDENT_DATABASE",
-                    "is_sample_data": False,
                     "summary": {
-                        "quizzes_taken": len(quiz_rows),
+                        "completed_tests": len(quiz_rows),
                         "average_score": avg_score,
-                        "best_score": best_score,
-                        "total_topics": checklist_data["summary"]["total"],
-                        "completed_topics": checklist_data["summary"]["completed"],
-                        "pending_topics": checklist_data["summary"]["pending"],
-                        "overall_completion_percent": checklist_data["summary"]["completion_percent"],
+                        "highest_score": best_score,
+                        "total_pdfs": int(counts["total_pdfs"] or 0),
+                        "total_summaries": int(counts["total_summaries"] or 0),
+                        "total_two_mark_questions": int(counts["total_two_mark"] or 0),
                     },
-                    "subject_progress": [dict(r) for r in subject_rows],
-                    "quiz_history": [dict(r) for r in quiz_rows],
+                    "subject_progress": subject_progress,
+                    "quiz_history": quiz_list,
+                    "score_trend": score_trend,
                     "recent_activities": [dict(r) for r in activities],
-                    "sample_reference": {
-                        "is_sample_data": True,
-                        "label": "SAMPLE DATA (Reference Preview Only — Not Your Actual Records)",
-                        "summary": {
-                            "quizzes_taken": 6,
-                            "average_score": 82.5,
-                            "best_score": 95.0,
-                            "total_topics": 18,
-                            "completed_topics": 13,
-                            "pending_topics": 5,
-                            "overall_completion_percent": 72.2,
-                        },
-                        "subject_progress": [
-                            {"subject_name": "Java Programming (Sample)", "completed_topics": 6, "pending_topics": 2, "progress_percent": 75.0, "avg_quiz_score": 85.0},
-                            {"subject_name": "Database Systems (Sample)", "completed_topics": 4, "pending_topics": 2, "progress_percent": 66.7, "avg_quiz_score": 80.0},
-                            {"subject_name": "Operating Systems (Sample)", "completed_topics": 3, "pending_topics": 1, "progress_percent": 75.0, "avg_quiz_score": 82.5},
-                        ],
-                    },
                 }
             )
         finally:

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Create Account — AI Study Buddy &amp; Exam Helper{% endblock %}
+{% block title %}Create Account — AI Study Buddy{% endblock %}
 {% block body_class %}auth-body{% endblock %}
 
 {% block content %}
@@ -14,33 +14,25 @@
             </span>
             <span class="brand-text">
                 <strong>AI Study Buddy</strong>
-                <small>Exam Helper</small>
+                <small>Study Smarter. Prepare Better. Achieve More.</small>
             </span>
         </a>
-        <button type="button" class="btn btn-icon theme-toggle-btn" data-theme-toggle aria-label="Toggle theme">
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="4"/>
-                <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-            </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
-            </svg>
-        </button>
+        <a href="{{ url_for('login_page') }}" class="btn btn-outline btn-sm">Sign In</a>
     </div>
 
     <main class="auth-container">
-        <div class="auth-card">
+        <div class="auth-card glass-card">
             <div class="auth-card-header">
                 <span class="pill-badge">Student Registration</span>
-                <h1>Create Your Study Account</h1>
-                <p>Save your notes, 2-mark questions, quiz scores, and revision progress securely.</p>
+                <h1>Create Your Account</h1>
+                <p>Save your study materials, summaries, 2-mark questions, and quiz performance securely.</p>
             </div>
 
             <div id="authAlert" class="alert hidden" role="alert"></div>
 
             <form id="registerForm" class="auth-form" novalidate>
                 <div class="form-group">
-                    <label for="full_name">Full Name / Username</label>
+                    <label for="full_name">Full Name</label>
                     <input type="text" id="full_name" name="full_name" placeholder="e.g., Rahul Sharma" autocomplete="name" required>
                 </div>
 
@@ -52,7 +44,7 @@
                 <div class="form-group">
                     <label for="password">Password</label>
                     <div class="password-wrap">
-                        <input type="password" id="password" name="password" placeholder="Min. 8 chars with upper, lower & number" autocomplete="new-password" required>
+                        <input type="password" id="password" name="password" placeholder="Min. 8 chars with upper, lower &amp; number" autocomplete="new-password" required>
                         <button type="button" class="toggle-password" data-target="password" aria-label="Toggle password visibility">Show</button>
                     </div>
                     <div class="strength-meter" aria-live="polite">

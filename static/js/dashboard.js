@@ -1,4 +1,4 @@
-/* Dashboard interactivity for all 8 modules + Quick Revision Checklist */
+/* Dashboard interactivity for AI Study Buddy (5 Core Modules + Settings) */
 
 (function () {
     "use strict";
@@ -16,24 +16,16 @@
         latestSummary: null,
         latestTwoMark: null,
         activeQuiz: null,
-        lastSampleAnswer: "",
         lastExtractedText: "",
-        sampleReference: null,
-        recognition: null,
-        isRecording: false,
-        showSamplePerformance: false,
     };
 
     var SECTION_META = {
-        overview: ["Student Dashboard", "Study Smarter. Prepare Better. Achieve More."],
-        materials: ["PDF Upload & Lecture Notes", "Extract PDF text with PyMuPDF or paste notes directly"],
-        summarizer: ["AI Notes Summarizer", "Organize study content with headings, bullets, and key concepts"],
-        twomark: ["2-Mark Question Generator", "B.Tech semester exam oriented short-answer questions & solutions"],
-        mcq: ["Randomized MCQ Practice", "Shuffled questions & options with automated scoring"],
-        checklist: ["Quick Revision Checklist", "Track syllabus & note topics unit-wise"],
-        voice: ["Voice Reader & Smart Dictation", "Browser Speech Synthesis and Speech Recognition tools"],
-        analyser: ["AI Answer Analyser", "Evaluate exam answers with indicative scoring & suggestions"],
-        performance: ["Learning Performance Overview", "Actual student scores, progress, and recent activities"],
+        overview: ["Dashboard", "Study Smarter. Prepare Better. Achieve More."],
+        summarizer: ["PDF Upload & AI Summarizer", "Extract PDF text, paste notes, and generate clear study summaries"],
+        twomark: ["2-Mark Question Generator", "Concise, examination-oriented short answers organized by subject and unit"],
+        mcq: ["MCQ Practice", "Randomized 4-option quizzes with step-by-step navigation and review"],
+        performance: ["Learning Performance", "Real scores, subject progress, and recorded learning activities"],
+        settings: ["Settings & Profile", "Manage your profile, study preferences, and account security"],
     };
 
     function switchSection(sectionKey) {
@@ -56,7 +48,6 @@
 
         if (sectionKey === "overview") loadDashboardOverview();
         if (sectionKey === "performance") loadPerformanceOverview();
-        if (sectionKey === "checklist") loadChecklist();
     }
 
     function openMobileSidebar() {
@@ -73,23 +64,31 @@
         if (ov) ov.classList.add("hidden");
     }
 
-    function setAlert(elementId, message) {
+    function setAlert(elementId, message, type) {
         var el = document.getElementById(elementId);
         if (!el) return;
         if (!message) {
             el.classList.add("hidden");
             el.textContent = "";
         } else {
+            el.className = "alert alert-" + (type || "error");
             el.textContent = message;
             el.classList.remove("hidden");
         }
     }
 
-    function applyModeBadge(badgeEl, mode, label) {
-        if (!badgeEl) return;
-        var isAi = mode === "ai";
-        badgeEl.className = "mode-badge " + (isAi ? "badge-ai" : "badge-demo");
-        badgeEl.textContent = label || (isAi ? "LIVE AI" : "DEMO MODE");
+    function updateDisplayedUsername(newName) {
+        state.username = newName || "Student";
+        var sbName = document.getElementById("sidebarUserName");
+        var tbName = document.getElementById("topbarUserName");
+        var avatar = document.getElementById("sidebarAvatar");
+        if (sbName) sbName.textContent = state.username;
+        if (tbName) tbName.textContent = state.username;
+        if (avatar) avatar.textContent = state.username.charAt(0).toUpperCase();
+
+        var greeting = utils.getLocalTimeGreeting(state.username);
+        var dashHeading = document.getElementById("overviewGreetingHeading");
+        if (dashHeading) dashHeading.textContent = greeting.text;
     }
 
     // =========================================================================
@@ -132,7 +131,7 @@
     }
 
     // =========================================================================
-    // Module 1: Dashboard Overview
+    // Module 1: Student Dashboard Overview
     // =========================================================================
 
     function renderActivitiesList(container, activities) {
@@ -150,7 +149,7 @@
                     "<strong>" + utils.escapeHtml(act.title) + "</strong>" +
                     '<small class="muted">' +
                     utils.escapeHtml(act.details || act.subject_name) +
-                    " • " +
+                    " &bull; " +
                     utils.escapeHtml(act.created_at) +
                     "</small>" +
                     "</div>" +
@@ -163,19 +162,20 @@
     function renderSubjectProgressBars(container, subjects) {
         if (!container) return;
         if (!subjects || subjects.length === 0) {
-            container.innerHTML = '<p class="empty-state">No subjects tracked yet. Upload notes or add checklist topics.</p>';
+            container.innerHTML = '<p class="empty-state">No subject records yet. Upload a PDF, generate notes, or take an MCQ quiz to track subjects.</p>';
             return;
         }
         container.innerHTML = subjects
             .map(function (subj) {
                 var pct = Number(subj.progress_percent || 0);
+                var details = subj.quizzes_taken > 0
+                    ? "Avg MCQ: " + subj.avg_quiz_score + "% (" + subj.quizzes_taken + " test" + (subj.quizzes_taken > 1 ? "s" : "") + ")"
+                    : subj.summary_count + " summary &bull; " + subj.question_count + " Q&A";
                 return (
                     '<div class="subject-progress-row">' +
                     '<div class="subject-progress-head">' +
                     "<strong>" + utils.escapeHtml(subj.subject_name) + "</strong>" +
-                    '<span class="muted">' +
-                    subj.completed_topics + "/" + (subj.total_topics || 0) + " topics (" + pct + "%)" +
-                    "</span>" +
+                    '<span class="muted">' + details + "</span>" +
                     "</div>" +
                     '<div class="progress-track">' +
                     '<div class="progress-fill" style="width: ' + pct + '%;"></div>' +
@@ -186,17 +186,59 @@
             .join("");
     }
 
+    function updateCircularProgress(percent) {
+        var circle = document.getElementById("overviewProgressCircle");
+        var label = document.getElementById("overviewCircularPercent");
+        var pct = Math.max(0, Math.min(Number(percent || 0), 100));
+        var circumference = 2 * Math.PI * 50; // 314.159
+        var offset = circumference - (pct / 100) * circumference;
+        if (circle) {
+            circle.setAttribute("stroke-dasharray", circumference.toFixed(2));
+            circle.setAttribute("stroke-dashoffset", offset.toFixed(2));
+        }
+        if (label) {
+            label.textContent = pct + "%";
+        }
+    }
+
     async function loadDashboardOverview() {
         try {
             var data = await utils.apiFetch("/api/dashboard/overview");
             var stats = data.stats || {};
-            document.getElementById("statTotalSubjects").textContent = stats.total_subjects || 0;
-            document.getElementById("statCompletedTopics").textContent = stats.completed_topics || 0;
-            document.getElementById("statPendingTopics").textContent = stats.pending_topics || 0;
-            var pct = Number(stats.progress_percent || 0);
-            document.getElementById("statProgressPercent").textContent = pct + "%";
-            document.getElementById("statProgressBar").style.width = pct + "%";
 
+            var totalPdfs = stats.total_pdfs || 0;
+            var totalMaterials = stats.total_materials || 0;
+            var totalSummaries = stats.total_summaries || 0;
+            var totalTwoMark = stats.total_two_mark_questions || 0;
+            var totalMcqs = stats.total_mcq_tests || 0;
+
+            document.getElementById("statTotalPdfs").textContent = totalPdfs;
+            document.getElementById("statTotalSummaries").textContent = totalSummaries;
+            document.getElementById("statTotalTwoMark").textContent = totalTwoMark;
+            document.getElementById("statTotalMcqTests").textContent = totalMcqs;
+
+            var matNote = document.getElementById("statMaterialsNote");
+            if (matNote) {
+                var pastedCount = Math.max(totalMaterials - totalPdfs, 0);
+                matNote.textContent = pastedCount > 0
+                    ? totalPdfs + " PDF(s) + " + pastedCount + " saved note(s)"
+                    : "Uploaded PDF documents";
+            }
+
+            var avgNote = document.getElementById("statQuizAvgNote");
+            if (avgNote) {
+                avgNote.textContent = totalMcqs > 0
+                    ? "Avg score: " + (stats.average_quiz_score || 0) + "%"
+                    : "Completed quizzes";
+            }
+
+            // Subtle proportional bars on the 4 KPI cards
+            document.getElementById("statLinePdfs").style.width = Math.min(100, totalPdfs * 20) + "%";
+            document.getElementById("statLineSummaries").style.width = Math.min(100, totalSummaries * 20) + "%";
+            document.getElementById("statLineTwoMark").style.width = Math.min(100, totalTwoMark * 8) + "%";
+            document.getElementById("statLineMcq").style.width = (totalMcqs > 0 ? Math.max(15, stats.average_quiz_score || 0) : 0) + "%";
+
+            updateCircularProgress(stats.progress_percent || 0);
             renderSubjectProgressBars(document.getElementById("overviewSubjectsList"), data.subjects || []);
             renderActivitiesList(document.getElementById("overviewActivitiesList"), data.recent_activities || []);
         } catch (err) {
@@ -205,7 +247,7 @@
     }
 
     // =========================================================================
-    // Module 2: PDF Upload & Materials Library
+    // Module 2: PDF Upload, Pasted Notes & AI Notes Summarizer
     // =========================================================================
 
     function populateMaterialSelectors(materials) {
@@ -232,7 +274,7 @@
         }
         document.getElementById("extractedViewerTitle").textContent = material.original_filename;
         document.getElementById("extractedViewerMeta").textContent =
-            material.subject_name + " • " + material.page_count + " page(s) • " + (material.extracted_text || "").length + " chars";
+            material.subject_name + " • " + material.page_count + " page(s) • " + state.lastExtractedText.length + " chars";
         document.getElementById("extractedTextDisplay").textContent = state.lastExtractedText;
         card.classList.remove("hidden");
 
@@ -245,8 +287,6 @@
             { selectId: "summaryDocSelect", subjectId: "summarySubjectInput", textId: "summarySourceText" },
             { selectId: "twoMarkDocSelect", subjectId: "twoMarkSubjectInput", textId: "twoMarkSourceText" },
             { selectId: "mcqDocSelect", subjectId: "mcqSubjectInput", textId: "mcqSourceText" },
-            { selectId: "checklistDocSelect", subjectId: "checklistSubjectInput", textId: "checklistSourceText" },
-            { selectId: "analyserDocSelect", subjectId: "analyserSubjectInput", textId: null },
         ];
 
         selectorMappings.forEach(function (cfg) {
@@ -284,7 +324,7 @@
             var listEl = document.getElementById("materialsList");
             if (!listEl) return;
             if (state.materials.length === 0) {
-                listEl.innerHTML = '<p class="empty-state">No PDFs or lecture notes saved yet.</p>';
+                listEl.innerHTML = '<p class="empty-state">No PDFs or notes saved yet.</p>';
                 return;
             }
             listEl.innerHTML = state.materials
@@ -345,8 +385,118 @@
         }
     }
 
-    function initMaterialsModule() {
+    function displaySummaryNote(note, notice, allowRegenerate) {
+        state.latestSummary = note;
+        var card = document.getElementById("summaryOutputCard");
+        card.classList.remove("hidden");
+        document.getElementById("summaryResultTitle").textContent = note.title;
+        var noticeEl = document.getElementById("summaryNotice");
+        if (noticeEl) {
+            noticeEl.textContent = notice || (note.subject_name ? "Subject: " + note.subject_name : "");
+        }
+
+        var conceptsEl = document.getElementById("summaryKeyConcepts");
+        conceptsEl.innerHTML = (note.key_concepts || [])
+            .map(function (c) {
+                return '<span class="concept-chip">' + utils.escapeHtml(c) + "</span>";
+            })
+            .join("");
+
+        document.getElementById("summaryMarkdownOutput").innerHTML = utils.renderMarkdownSimple(note.summary_markdown);
+        var regenBtn = document.getElementById("regenerateSummaryBtn");
+        if (regenBtn) {
+            var hasSource =
+                Boolean(document.getElementById("summarySourceText").value.trim()) ||
+                Boolean(document.getElementById("summaryDocSelect").value);
+            regenBtn.disabled = !(allowRegenerate && hasSource);
+        }
+    }
+
+    async function loadSavedNotes() {
+        try {
+            var data = await utils.apiFetch("/api/notes");
+            state.notes = data.notes || [];
+            var listEl = document.getElementById("savedNotesList");
+            if (!listEl) return;
+            if (state.notes.length === 0) {
+                listEl.innerHTML = '<p class="empty-state">No summaries generated yet.</p>';
+                return;
+            }
+            listEl.innerHTML = state.notes
+                .map(function (n) {
+                    return (
+                        '<div class="item-row">' +
+                        '<div class="item-main">' +
+                        '<div class="inline-badges">' +
+                        '<span class="tag-pill">' + utils.escapeHtml(n.subject_name) + "</span>" +
+                        "<strong>" + utils.escapeHtml(n.title) + "</strong>" +
+                        "</div>" +
+                        '<small class="muted">Concepts: ' + utils.escapeHtml((n.key_concepts || []).join(", ")) + "</small>" +
+                        "</div>" +
+                        '<div class="btn-group">' +
+                        '<button type="button" class="btn btn-outline btn-sm view-note-btn" data-id="' + n.id + '">Open</button>' +
+                        '<button type="button" class="btn btn-danger-outline btn-sm delete-note-btn" data-id="' + n.id + '">Delete</button>' +
+                        "</div>" +
+                        "</div>"
+                    );
+                })
+                .join("");
+
+            listEl.querySelectorAll(".view-note-btn").forEach(function (btn) {
+                btn.addEventListener("click", function () {
+                    var id = Number(btn.getAttribute("data-id"));
+                    var found = state.notes.find(function (item) { return item.id === id; });
+                    if (found) displaySummaryNote(found, "", false);
+                });
+            });
+
+            listEl.querySelectorAll(".delete-note-btn").forEach(function (btn) {
+                btn.addEventListener("click", async function () {
+                    try {
+                        await utils.apiFetch("/api/notes/" + btn.getAttribute("data-id"), { method: "DELETE" });
+                        utils.showToast("Summary deleted.", "info");
+                        loadSavedNotes();
+                        loadDashboardOverview();
+                    } catch (err) {
+                        utils.showToast(err.message, "error");
+                    }
+                });
+            });
+        } catch (err) {
+            utils.showToast("Failed to load summaries: " + err.message, "error");
+        }
+    }
+
+    async function runSummarize() {
+        setAlert("summarizerError", "");
+        var btn = document.getElementById("summarizeBtn");
+        var payload = {
+            document_id: document.getElementById("summaryDocSelect").value || null,
+            subject_name: document.getElementById("summarySubjectInput").value.trim(),
+            title: document.getElementById("summaryTitleInput").value.trim(),
+            source_text: document.getElementById("summarySourceText").value.trim(),
+        };
+
+        utils.setButtonLoading(btn, true, "Generating...");
+        try {
+            var data = await utils.apiFetch("/api/notes/summarize", {
+                method: "POST",
+                body: JSON.stringify(payload),
+            });
+            displaySummaryNote(data.note, data.notice, true);
+            utils.showToast("Summary generated!", "success");
+            await loadSavedNotes();
+            await loadDashboardOverview();
+        } catch (err) {
+            setAlert("summarizerError", err.message, "error");
+        } finally {
+            utils.setButtonLoading(btn, false);
+        }
+    }
+
+    function initPdfAndSummarizerModule() {
         initMaterialSelectorsSync();
+
         var dropZone = document.getElementById("pdfDropZone");
         var fileInput = document.getElementById("pdfFileInput");
         if (dropZone && fileInput) {
@@ -380,15 +530,15 @@
             pdfForm.addEventListener("submit", async function (e) {
                 e.preventDefault();
                 setAlert("pdfUploadError", "");
-                var fileInput = document.getElementById("pdfFileInput");
-                var subjectInput = document.getElementById("pdfSubjectInput");
+                var fileEl = document.getElementById("pdfFileInput");
+                var subjectEl = document.getElementById("pdfSubjectInput");
                 var btn = document.getElementById("pdfUploadBtn");
 
-                if (!fileInput.files || !fileInput.files[0]) {
+                if (!fileEl.files || !fileEl.files[0]) {
                     setAlert("pdfUploadError", "Please choose a PDF file to upload.");
                     return;
                 }
-                var chosenFile = fileInput.files[0];
+                var chosenFile = fileEl.files[0];
                 if (chosenFile.size > state.maxUploadMb * 1024 * 1024) {
                     setAlert("pdfUploadError", "File exceeds the maximum allowed size of " + state.maxUploadMb + " MB.");
                     return;
@@ -396,7 +546,7 @@
 
                 var formData = new FormData();
                 formData.append("file", chosenFile);
-                formData.append("subject_name", subjectInput.value.trim() || "General");
+                formData.append("subject_name", subjectEl.value.trim() || "General");
 
                 utils.setButtonLoading(btn, true, "Extracting PDF...");
                 try {
@@ -406,8 +556,14 @@
                     });
                     utils.showToast("PDF extracted successfully!", "success");
                     showExtractedMaterial(data.material);
+                    // Pre-fill summarizer fields for convenience
+                    document.getElementById("summarySubjectInput").value = data.material.subject_name || "";
+                    document.getElementById("summarySourceText").value = data.material.extracted_text || "";
                     pdfForm.reset();
                     await loadMaterials();
+                    if (data.material && data.material.id) {
+                        document.getElementById("summaryDocSelect").value = String(data.material.id);
+                    }
                     await loadDashboardOverview();
                 } catch (err) {
                     setAlert("pdfUploadError", err.message);
@@ -437,14 +593,38 @@
                     });
                     utils.showToast("Lecture notes saved!", "success");
                     showExtractedMaterial(data.material);
+                    document.getElementById("summarySubjectInput").value = data.material.subject_name || "";
+                    document.getElementById("summarySourceText").value = data.material.extracted_text || "";
                     pasteForm.reset();
                     await loadMaterials();
+                    if (data.material && data.material.id) {
+                        document.getElementById("summaryDocSelect").value = String(data.material.id);
+                    }
                     await loadDashboardOverview();
                 } catch (err) {
                     setAlert("pasteNotesError", err.message);
                 } finally {
                     utils.setButtonLoading(btn, false);
                 }
+            });
+        }
+
+        var pasteDirectBtn = document.getElementById("pasteUseDirectBtn");
+        if (pasteDirectBtn) {
+            pasteDirectBtn.addEventListener("click", function () {
+                var subj = document.getElementById("pasteSubjectInput").value.trim();
+                var title = document.getElementById("pasteTitleInput").value.trim();
+                var content = document.getElementById("pasteContentInput").value.trim();
+                if (!content) {
+                    setAlert("pasteNotesError", "Please paste some notes first.");
+                    return;
+                }
+                setAlert("pasteNotesError", "");
+                if (subj) document.getElementById("summarySubjectInput").value = subj;
+                if (title) document.getElementById("summaryTitleInput").value = title;
+                document.getElementById("summarySourceText").value = content;
+                document.getElementById("summaryDocSelect").value = "";
+                document.getElementById("summarySourceText").focus();
             });
         }
 
@@ -455,7 +635,11 @@
             if (docSelectId && docId) document.getElementById(docSelectId).value = docId;
             if (subjectInputId && subj) document.getElementById(subjectInputId).value = subj;
             if (textAreaId && state.lastExtractedText) document.getElementById(textAreaId).value = state.lastExtractedText;
-            switchSection(targetSection);
+            if (targetSection !== "summarizer") {
+                switchSection(targetSection);
+            } else {
+                document.getElementById("summarySourceText").focus();
+            }
         }
 
         var sBtn = document.getElementById("sendExtractedToSummaryBtn");
@@ -470,167 +654,51 @@
         if (mBtn) mBtn.addEventListener("click", function () {
             transferExtracted("mcq", "mcqDocSelect", "mcqSubjectInput", "mcqSourceText");
         });
-        var cBtn = document.getElementById("sendExtractedToChecklistBtn");
-        if (cBtn) cBtn.addEventListener("click", function () {
-            transferExtracted("checklist", "checklistDocSelect", "checklistSubjectInput", "checklistSourceText");
+        var copyExtBtn = document.getElementById("copyExtractedBtn");
+        if (copyExtBtn) copyExtBtn.addEventListener("click", function () {
+            utils.copyText(state.lastExtractedText, copyExtBtn);
         });
-        var copyBtn = document.getElementById("copyExtractedBtn");
-        if (copyBtn) copyBtn.addEventListener("click", function () {
-            utils.copyText(state.lastExtractedText, copyBtn);
-        });
-    }
 
-    // =========================================================================
-    // Module 3: AI Notes Summarizer
-    // =========================================================================
-
-    function displaySummaryNote(note, notice, allowRegenerate) {
-        state.latestSummary = note;
-        var card = document.getElementById("summaryOutputCard");
-        card.classList.remove("hidden");
-        document.getElementById("summaryResultTitle").textContent = note.title;
-        applyModeBadge(document.getElementById("summaryModeBadge"), note.generation_mode, note.provider_label);
-        document.getElementById("summaryNotice").textContent =
-            notice || (note.generation_mode === "demo" ? "Generated using DEMO MODE heuristics." : "Generated using Live AI.");
-
-        var conceptsEl = document.getElementById("summaryKeyConcepts");
-        conceptsEl.innerHTML = (note.key_concepts || [])
-            .map(function (c) {
-                return '<span class="concept-chip">' + utils.escapeHtml(c) + "</span>";
-            })
-            .join("");
-
-        document.getElementById("summaryMarkdownOutput").innerHTML = utils.renderMarkdownSimple(note.summary_markdown);
-        var regenBtn = document.getElementById("regenerateSummaryBtn");
-        if (regenBtn) {
-            var hasSource =
-                Boolean(document.getElementById("summarySourceText").value.trim()) ||
-                Boolean(document.getElementById("summaryDocSelect").value);
-            regenBtn.classList.toggle("hidden", !(allowRegenerate && hasSource));
-        }
-    }
-
-    async function loadSavedNotes() {
-        try {
-            var data = await utils.apiFetch("/api/notes");
-            state.notes = data.notes || [];
-            var listEl = document.getElementById("savedNotesList");
-            if (!listEl) return;
-            if (state.notes.length === 0) {
-                listEl.innerHTML = '<p class="empty-state">No study notes generated yet.</p>';
-                return;
-            }
-            listEl.innerHTML = state.notes
-                .map(function (n) {
-                    var badgeCls = n.generation_mode === "ai" ? "badge-ai" : "badge-demo";
-                    return (
-                        '<div class="item-row">' +
-                        '<div class="item-main">' +
-                        '<div class="inline-badges">' +
-                        "<strong>" + utils.escapeHtml(n.title) + "</strong>" +
-                        '<span class="mode-badge ' + badgeCls + '">' + utils.escapeHtml(n.provider_label) + "</span>" +
-                        '<span class="muted">(' + utils.escapeHtml(n.subject_name) + ")</span>" +
-                        "</div>" +
-                        '<small class="muted">Concepts: ' + utils.escapeHtml((n.key_concepts || []).join(", ")) + "</small>" +
-                        "</div>" +
-                        '<div class="btn-group">' +
-                        '<button type="button" class="btn btn-outline btn-sm view-note-btn" data-id="' + n.id + '">Open</button>' +
-                        '<button type="button" class="btn btn-danger-outline btn-sm delete-note-btn" data-id="' + n.id + '">Delete</button>' +
-                        "</div>" +
-                        "</div>"
-                    );
-                })
-                .join("");
-
-            listEl.querySelectorAll(".view-note-btn").forEach(function (btn) {
-                btn.addEventListener("click", function () {
-                    var id = Number(btn.getAttribute("data-id"));
-                    var found = state.notes.find(function (item) { return item.id === id; });
-                    if (found) displaySummaryNote(found, "", false);
-                });
-            });
-
-            listEl.querySelectorAll(".delete-note-btn").forEach(function (btn) {
-                btn.addEventListener("click", async function () {
-                    try {
-                        await utils.apiFetch("/api/notes/" + btn.getAttribute("data-id"), { method: "DELETE" });
-                        utils.showToast("Note deleted.", "info");
-                        loadSavedNotes();
-                        loadDashboardOverview();
-                    } catch (err) {
-                        utils.showToast(err.message, "error");
-                    }
-                });
-            });
-        } catch (err) {
-            utils.showToast("Failed to load notes: " + err.message, "error");
-        }
-    }
-
-    async function runSummarize() {
-        setAlert("summarizerError", "");
-        var btn = document.getElementById("summarizeBtn");
-        var payload = {
-            document_id: document.getElementById("summaryDocSelect").value || null,
-            subject_name: document.getElementById("summarySubjectInput").value.trim(),
-            title: document.getElementById("summaryTitleInput").value.trim(),
-            source_text: document.getElementById("summarySourceText").value.trim(),
-        };
-
-        utils.setButtonLoading(btn, true, "Generating Notes...");
-        try {
-            var data = await utils.apiFetch("/api/notes/summarize", {
-                method: "POST",
-                body: JSON.stringify(payload),
-            });
-            displaySummaryNote(data.note, data.notice, true);
-            utils.showToast("Study notes generated!", "success");
-            await loadSavedNotes();
-            await loadDashboardOverview();
-        } catch (err) {
-            setAlert("summarizerError", err.message);
-        } finally {
-            utils.setButtonLoading(btn, false);
-        }
-    }
-
-    function initSummarizerModule() {
-        var form = document.getElementById("summarizerForm");
-        if (form) {
-            form.addEventListener("submit", function (e) {
+        var sumForm = document.getElementById("summarizerForm");
+        if (sumForm) {
+            sumForm.addEventListener("submit", function (e) {
                 e.preventDefault();
                 runSummarize();
             });
         }
-        var regen = document.getElementById("regenerateSummaryBtn");
-        if (regen) regen.addEventListener("click", runSummarize);
+        var regenSumBtn = document.getElementById("regenerateSummaryBtn");
+        if (regenSumBtn) regenSumBtn.addEventListener("click", runSummarize);
 
-        var copyBtn = document.getElementById("copySummaryBtn");
-        if (copyBtn) copyBtn.addEventListener("click", function () {
+        var clearSumBtn = document.getElementById("clearSummaryBtn");
+        if (clearSumBtn) {
+            clearSumBtn.addEventListener("click", function () {
+                document.getElementById("summaryDocSelect").value = "";
+                document.getElementById("summarySubjectInput").value = "";
+                document.getElementById("summaryTitleInput").value = "";
+                document.getElementById("summarySourceText").value = "";
+                setAlert("summarizerError", "");
+                document.getElementById("summaryOutputCard").classList.add("hidden");
+                document.getElementById("regenerateSummaryBtn").disabled = true;
+                state.latestSummary = null;
+            });
+        }
+
+        var copySumBtn = document.getElementById("copySummaryBtn");
+        if (copySumBtn) copySumBtn.addEventListener("click", function () {
             if (!state.latestSummary) return;
-            var txt = state.latestSummary.title + "\n\n" + state.latestSummary.summary_markdown;
-            utils.copyText(txt, copyBtn);
+            utils.copyText(state.latestSummary.title + "\n\n" + state.latestSummary.summary_markdown, copySumBtn);
         });
 
-        var dlBtn = document.getElementById("downloadSummaryBtn");
-        if (dlBtn) dlBtn.addEventListener("click", function () {
+        var dlSumBtn = document.getElementById("downloadSummaryBtn");
+        if (dlSumBtn) dlSumBtn.addEventListener("click", function () {
             if (!state.latestSummary) return;
-            var txt = "# " + state.latestSummary.title + "\n\n" + state.latestSummary.summary_markdown;
-            utils.downloadTextFile("study_notes.md", txt);
-        });
-
-        var listenBtn = document.getElementById("listenSummaryBtn");
-        if (listenBtn) listenBtn.addEventListener("click", function () {
-            if (!state.latestSummary) return;
-            var plain = state.latestSummary.title + ". " + state.latestSummary.summary_markdown.replace(/[#*`]/g, "");
-            document.getElementById("voiceReaderText").value = plain;
-            switchSection("voice");
-            speakText(plain);
+            var safeTitle = (state.latestSummary.title || "study_summary").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+            utils.downloadTextFile(safeTitle + ".md", "# " + state.latestSummary.title + "\n\n" + state.latestSummary.summary_markdown);
         });
     }
 
     // =========================================================================
-    // Module 4: 2-Mark Question Generator
+    // Module 3: 2-Mark Question Generator
     // =========================================================================
 
     function formatTwoMarkText(questions) {
@@ -649,9 +717,8 @@
         state.latestTwoMark = data.questions || [];
         var card = document.getElementById("twoMarkOutputCard");
         card.classList.remove("hidden");
-        applyModeBadge(document.getElementById("twoMarkModeBadge"), data.generation_mode, data.provider_label);
         document.getElementById("twoMarkNotice").textContent =
-            data.notice || (data.generation_mode === "demo" ? "Generated in DEMO MODE." : "Generated using Live AI.");
+            data.notice || ("Subject: " + (data.subject_name || "General") + " • " + (data.unit_name || "Unit 1"));
 
         var list = document.getElementById("twoMarkResultsList");
         list.innerHTML = state.latestTwoMark
@@ -659,7 +726,7 @@
                 return (
                     '<article class="qa-card">' +
                     '<div class="qa-meta">' +
-                    '<span class="tag-pill">' + utils.escapeHtml(q.subject_name) + " • " + utils.escapeHtml(q.unit_name) + "</span>" +
+                    '<span class="tag-pill">' + utils.escapeHtml(q.subject_name) + " &bull; " + utils.escapeHtml(q.unit_name) + "</span>" +
                     '<span class="marks-pill">2 Marks</span>' +
                     "</div>" +
                     "<h4>Q" + (i + 1) + ". " + utils.escapeHtml(q.question_text) + "</h4>" +
@@ -669,7 +736,7 @@
             })
             .join("");
 
-        document.getElementById("regenerateTwoMarkBtn").classList.remove("hidden");
+        document.getElementById("regenerateTwoMarkBtn").disabled = false;
     }
 
     async function loadSavedTwoMark() {
@@ -684,7 +751,6 @@
                 return;
             }
 
-            // Group subject-wise and unit-wise
             var grouped = {};
             state.twoMarkQuestions.forEach(function (q) {
                 var subj = q.subject_name || "General";
@@ -702,12 +768,12 @@
                     html.push('<div class="unit-group"><h5>' + utils.escapeHtml(unit) + "</h5>");
                     grouped[subj][unit].forEach(function (q) {
                         html.push(
-                            '<div class="qa-card compact">' +
+                            '<div class="qa-card">' +
                             '<div class="qa-top-row">' +
                             "<strong>" + utils.escapeHtml(q.question_text) + "</strong>" +
                             '<button type="button" class="btn btn-danger-outline btn-xs delete-2m-btn" data-id="' + q.id + '">Delete</button>' +
                             "</div>" +
-                            "<p>" + utils.escapeHtml(q.answer_text) + "</p>" +
+                            "<p class=\"qa-answer\">" + utils.escapeHtml(q.answer_text) + "</p>" +
                             "</div>"
                         );
                     });
@@ -721,7 +787,8 @@
                 btn.addEventListener("click", async function () {
                     try {
                         await utils.apiFetch("/api/two-mark/" + btn.getAttribute("data-id"), { method: "DELETE" });
-                        loadSavedTwoMark();
+                        await loadSavedTwoMark();
+                        await loadDashboardOverview();
                     } catch (err) {
                         utils.showToast(err.message, "error");
                     }
@@ -737,13 +804,13 @@
         var btn = document.getElementById("generateTwoMarkBtn");
         var payload = {
             document_id: document.getElementById("twoMarkDocSelect").value || null,
-            subject_name: document.getElementById("twoMarkSubjectInput").value.trim() || "General",
+            subject_name: document.getElementById("twoMarkSubjectInput").value.trim(),
             unit_name: document.getElementById("twoMarkUnitInput").value.trim() || "Unit 1",
             count: Number(document.getElementById("twoMarkCountInput").value || 6),
             source_text: document.getElementById("twoMarkSourceText").value.trim(),
         };
 
-        utils.setButtonLoading(btn, true, "Generating Q&A...");
+        utils.setButtonLoading(btn, true, "Generating...");
         try {
             var data = await utils.apiFetch("/api/two-mark/generate", {
                 method: "POST",
@@ -771,6 +838,20 @@
         var regen = document.getElementById("regenerateTwoMarkBtn");
         if (regen) regen.addEventListener("click", runGenerateTwoMark);
 
+        var clearBtn = document.getElementById("clearTwoMarkBtn");
+        if (clearBtn) {
+            clearBtn.addEventListener("click", function () {
+                document.getElementById("twoMarkDocSelect").value = "";
+                document.getElementById("twoMarkSubjectInput").value = "";
+                document.getElementById("twoMarkUnitInput").value = "Unit 1";
+                document.getElementById("twoMarkSourceText").value = "";
+                setAlert("twoMarkError", "");
+                document.getElementById("twoMarkOutputCard").classList.add("hidden");
+                document.getElementById("regenerateTwoMarkBtn").disabled = true;
+                state.latestTwoMark = null;
+            });
+        }
+
         var copyBtn = document.getElementById("copyTwoMarkBtn");
         if (copyBtn) copyBtn.addEventListener("click", function () {
             if (state.latestTwoMark) utils.copyText(formatTwoMarkText(state.latestTwoMark), copyBtn);
@@ -783,43 +864,90 @@
     }
 
     // =========================================================================
-    // Module 5: Randomized MCQ Generator & Quiz Runner
+    // Module 4: Randomized MCQ Generator & Step-by-Step Quiz Runner
     // =========================================================================
 
-    function renderActiveQuiz(quizData) {
-        state.activeQuiz = quizData;
-        document.getElementById("quizResultsCard").classList.add("hidden");
-        var quizCard = document.getElementById("activeQuizCard");
-        quizCard.classList.remove("hidden");
+    function renderQuizStep() {
+        var quiz = state.activeQuiz;
+        if (!quiz || !quiz.questions || quiz.questions.length === 0) return;
 
-        document.getElementById("activeQuizHeading").textContent = quizData.subject_name + " — Practice Quiz";
-        applyModeBadge(document.getElementById("mcqModeBadge"), quizData.generation_mode, quizData.provider_label);
-        document.getElementById("mcqNotice").textContent =
-            quizData.notice || "Questions and options are randomized automatically.";
+        var total = quiz.questions.length;
+        var idx = Math.max(0, Math.min(quiz.currentIndex, total - 1));
+        quiz.currentIndex = idx;
+        var q = quiz.questions[idx];
+        var qid = String(q.id);
+        var selectedVal = quiz.answers[qid] || "";
 
-        var container = document.getElementById("quizQuestionsContainer");
-        container.innerHTML = (quizData.questions || [])
-            .map(function (q, idx) {
-                var optionsHtml = (q.options || [])
-                    .map(function (opt, optIdx) {
-                        var inputId = "mcq_" + q.id + "_" + optIdx;
-                        return (
-                            '<label class="mcq-option" for="' + inputId + '">' +
-                            '<input type="radio" id="' + inputId + '" name="q_' + q.id + '" value="' + utils.escapeHtml(opt) + '" required>' +
-                            "<span>" + utils.escapeHtml(opt) + "</span>" +
-                            "</label>"
-                        );
-                    })
-                    .join("");
+        document.getElementById("quizQuestionCounter").textContent = "Question " + (idx + 1) + " of " + total;
+        var pct = Math.round(((idx + 1) / total) * 100);
+        document.getElementById("quizProgressBar").style.width = pct + "%";
 
+        // Step indicator dots
+        var dotsEl = document.getElementById("quizStepDots");
+        dotsEl.innerHTML = quiz.questions
+            .map(function (item, stepIdx) {
+                var cls = "quiz-step-dot";
+                if (stepIdx === idx) cls += " current";
+                else if (quiz.answers[String(item.id)]) cls += " answered";
+                return '<button type="button" class="' + cls + '" data-step="' + stepIdx + '">' + (stepIdx + 1) + "</button>";
+            })
+            .join("");
+
+        dotsEl.querySelectorAll(".quiz-step-dot").forEach(function (dotBtn) {
+            dotBtn.addEventListener("click", function () {
+                quiz.currentIndex = Number(dotBtn.getAttribute("data-step"));
+                renderQuizStep();
+            });
+        });
+
+        // Question card with 4 selectable options
+        var topicTag = q.topic_label ? '<span class="tag-pill">' + utils.escapeHtml(q.topic_label) + "</span>" : "";
+        var optionsHtml = (q.options || [])
+            .map(function (opt, optIdx) {
+                var inputId = "mcq_" + qid + "_" + optIdx;
+                var isChecked = selectedVal === opt;
                 return (
-                    '<div class="quiz-question-card">' +
-                    "<h4>Q" + (idx + 1) + ". " + utils.escapeHtml(q.question) + "</h4>" +
-                    '<div class="mcq-options-grid">' + optionsHtml + "</div>" +
-                    "</div>"
+                    '<label class="mcq-option' + (isChecked ? " selected" : "") + '" for="' + inputId + '">' +
+                    '<input type="radio" id="' + inputId + '" name="active_mcq_option" value="' + utils.escapeHtml(opt) + '"' + (isChecked ? " checked" : "") + ">" +
+                    "<span>" + utils.escapeHtml(opt) + "</span>" +
+                    "</label>"
                 );
             })
             .join("");
+
+        var box = document.getElementById("quizActiveQuestionBox");
+        box.innerHTML =
+            '<div class="qa-meta">' + topicTag + '<span class="marks-pill">1 Mark</span></div>' +
+            "<h4>Q" + (idx + 1) + ". " + utils.escapeHtml(q.question) + "</h4>" +
+            '<div class="mcq-options-grid">' + optionsHtml + "</div>";
+
+        box.querySelectorAll('input[name="active_mcq_option"]').forEach(function (radio) {
+            radio.addEventListener("change", function () {
+                quiz.answers[qid] = radio.value;
+                renderQuizStep();
+            });
+        });
+
+        document.getElementById("quizPrevBtn").disabled = idx === 0;
+        document.getElementById("quizNextBtn").disabled = idx >= total - 1;
+    }
+
+    function startActiveQuiz(quizData) {
+        state.activeQuiz = {
+            quiz_session_id: quizData.quiz_session_id,
+            subject_name: quizData.subject_name,
+            questions: quizData.questions || [],
+            answers: {},
+            currentIndex: 0,
+        };
+        document.getElementById("quizResultsCard").classList.add("hidden");
+        document.getElementById("activeQuizCard").classList.remove("hidden");
+
+        document.getElementById("activeQuizHeading").textContent = quizData.subject_name + " — Practice Quiz";
+        document.getElementById("mcqNotice").textContent =
+            quizData.notice || "Questions and answer options are randomized for this attempt.";
+
+        renderQuizStep();
     }
 
     function renderQuizResults(result) {
@@ -827,22 +955,33 @@
         var resCard = document.getElementById("quizResultsCard");
         resCard.classList.remove("hidden");
 
+        document.getElementById("quizResultTitle").textContent = result.subject_name + " — Quiz Result";
         document.getElementById("quizScoreHeadline").textContent =
-            result.subject_name + ": Scored " + result.correct_count + " / " + result.total_questions + " (" + result.score_percent + "%)";
+            "Scored " + result.correct_count + " out of " + result.total_questions + " (" + result.score_percent + "%)";
+
+        document.getElementById("resTotalQ").textContent = result.total_questions;
+        document.getElementById("resCorrectQ").textContent = result.correct_count;
+        document.getElementById("resIncorrectQ").textContent = result.incorrect_count;
+        document.getElementById("resUnansweredQ").textContent = result.unanswered_count;
+        document.getElementById("resScoreFraction").textContent = result.correct_count + "/" + result.total_questions;
+        document.getElementById("resPercent").textContent = result.score_percent + "%";
 
         var reviewEl = document.getElementById("quizReviewContainer");
         reviewEl.innerHTML = (result.review || [])
             .map(function (item, idx) {
-                var statusClass = item.is_correct ? "review-correct" : "review-wrong";
-                var statusLabel = item.is_correct ? "Correct" : "Incorrect";
+                var status = item.status || (item.is_correct ? "correct" : (item.selected_answer ? "incorrect" : "unanswered"));
+                var cardCls = status === "correct" ? "review-correct" : (status === "unanswered" ? "review-unanswered" : "review-wrong");
+                var statusLabel = status === "correct" ? "Correct" : (status === "unanswered" ? "Unanswered" : "Incorrect");
+                var selectedDisplay = item.selected_answer ? utils.escapeHtml(item.selected_answer) : "<em>Not answered</em>";
+
                 return (
-                    '<div class="quiz-question-card ' + statusClass + '">' +
+                    '<div class="quiz-question-card ' + cardCls + '">' +
                     '<div class="qa-top-row">' +
                     "<h4>Q" + (idx + 1) + ". " + utils.escapeHtml(item.question) + "</h4>" +
                     '<span class="tag-pill">' + statusLabel + "</span>" +
                     "</div>" +
-                    '<p><strong>Your Answer:</strong> ' + utils.escapeHtml(item.selected_answer || "Not answered") + "</p>" +
-                    '<p><strong>Correct Answer:</strong> ' + utils.escapeHtml(item.correct_answer) + "</p>" +
+                    "<p><strong>Your Answer:</strong> " + selectedDisplay + "</p>" +
+                    "<p><strong>Correct Answer:</strong> " + utils.escapeHtml(item.correct_answer) + "</p>" +
                     '<p class="muted"><strong>Explanation:</strong> ' + utils.escapeHtml(item.explanation) + "</p>" +
                     "</div>"
                 );
@@ -857,7 +996,7 @@
             if (!listEl) return;
             var results = data.results || [];
             if (results.length === 0) {
-                listEl.innerHTML = '<p class="empty-state">No MCQ quiz attempts recorded yet.</p>';
+                listEl.innerHTML = '<p class="empty-state">No practice quizzes completed yet.</p>';
                 return;
             }
             listEl.innerHTML = results
@@ -866,13 +1005,28 @@
                         '<div class="item-row">' +
                         '<div class="item-main">' +
                         "<strong>" + utils.escapeHtml(r.subject_name) + " Quiz</strong>" +
-                        '<small class="muted"> • ' + utils.escapeHtml(r.completed_at) + "</small>" +
+                        '<small class="muted"> &bull; ' + utils.escapeHtml(r.completed_at) + "</small>" +
                         "</div>" +
+                        '<div class="btn-group">' +
                         '<span class="marks-pill">' + r.correct_count + "/" + r.total_questions + " (" + r.score_percent + "%)</span>" +
+                        '<button type="button" class="btn btn-outline btn-xs view-quiz-detail-btn" data-id="' + r.id + '">Review</button>' +
+                        "</div>" +
                         "</div>"
                     );
                 })
                 .join("");
+
+            listEl.querySelectorAll(".view-quiz-detail-btn").forEach(function (btn) {
+                btn.addEventListener("click", async function () {
+                    try {
+                        var detail = await utils.apiFetch("/api/mcq/results/" + btn.getAttribute("data-id"));
+                        switchSection("mcq");
+                        renderQuizResults(detail.result);
+                    } catch (err) {
+                        utils.showToast(err.message, "error");
+                    }
+                });
+            });
         } catch (err) {
             utils.showToast("Failed to load quiz history: " + err.message, "error");
         }
@@ -887,7 +1041,7 @@
                 var btn = document.getElementById("generateMcqBtn");
                 var payload = {
                     document_id: document.getElementById("mcqDocSelect").value || null,
-                    subject_name: document.getElementById("mcqSubjectInput").value.trim() || "General",
+                    subject_name: document.getElementById("mcqSubjectInput").value.trim(),
                     count: Number(document.getElementById("mcqCountInput").value || 5),
                     source_text: document.getElementById("mcqSourceText").value.trim(),
                 };
@@ -898,7 +1052,7 @@
                         method: "POST",
                         body: JSON.stringify(payload),
                     });
-                    renderActiveQuiz(data);
+                    startActiveQuiz(data);
                     utils.showToast("Randomized MCQ quiz ready!", "success");
                 } catch (err) {
                     setAlert("mcqError", err.message);
@@ -908,538 +1062,115 @@
             });
         }
 
-        var subForm = document.getElementById("quizSubmissionForm");
-        if (subForm) {
-            subForm.addEventListener("submit", async function (e) {
-                e.preventDefault();
-                if (!state.activeQuiz) return;
+        var clearMcqBtn = document.getElementById("clearMcqBtn");
+        if (clearMcqBtn) {
+            clearMcqBtn.addEventListener("click", function () {
+                document.getElementById("mcqDocSelect").value = "";
+                document.getElementById("mcqSubjectInput").value = "";
+                document.getElementById("mcqSourceText").value = "";
+                setAlert("mcqError", "");
+                document.getElementById("activeQuizCard").classList.add("hidden");
+                document.getElementById("quizResultsCard").classList.add("hidden");
+                state.activeQuiz = null;
+            });
+        }
 
-                var answers = {};
-                (state.activeQuiz.questions || []).forEach(function (q) {
-                    var checked = subForm.querySelector('input[name="q_' + q.id + '"]:checked');
-                    if (checked) answers[String(q.id)] = checked.value;
+        document.getElementById("quizPrevBtn").addEventListener("click", function () {
+            if (!state.activeQuiz) return;
+            state.activeQuiz.currentIndex = Math.max(0, state.activeQuiz.currentIndex - 1);
+            renderQuizStep();
+        });
+
+        document.getElementById("quizNextBtn").addEventListener("click", function () {
+            if (!state.activeQuiz) return;
+            state.activeQuiz.currentIndex = Math.min(state.activeQuiz.questions.length - 1, state.activeQuiz.currentIndex + 1);
+            renderQuizStep();
+        });
+
+        document.getElementById("submitQuizBtn").addEventListener("click", async function () {
+            if (!state.activeQuiz) return;
+            var btn = document.getElementById("submitQuizBtn");
+            utils.setButtonLoading(btn, true, "Submitting...");
+            try {
+                var data = await utils.apiFetch("/api/mcq/submit", {
+                    method: "POST",
+                    body: JSON.stringify({
+                        quiz_session_id: state.activeQuiz.quiz_session_id,
+                        answers: state.activeQuiz.answers,
+                    }),
                 });
+                state.activeQuiz = null;
+                renderQuizResults(data.result);
+                utils.showToast("Quiz scored and saved!", "success");
+                await loadQuizHistory();
+                await loadDashboardOverview();
+            } catch (err) {
+                setAlert("mcqError", err.message);
+            } finally {
+                utils.setButtonLoading(btn, false);
+            }
+        });
 
-                var btn = document.getElementById("submitQuizBtn");
-                utils.setButtonLoading(btn, true, "Grading...");
-                try {
-                    var data = await utils.apiFetch("/api/mcq/submit", {
-                        method: "POST",
-                        body: JSON.stringify({
-                            quiz_session_id: state.activeQuiz.quiz_session_id,
-                            answers: answers,
-                        }),
-                    });
-                    renderQuizResults(data.result);
-                    utils.showToast("Quiz scored and saved!", "success");
-                    await loadQuizHistory();
-                    await loadDashboardOverview();
-                } catch (err) {
-                    setAlert("mcqError", err.message);
-                } finally {
-                    utils.setButtonLoading(btn, false);
-                }
+        var newQuizBtn = document.getElementById("startNewQuizBtn");
+        if (newQuizBtn) {
+            newQuizBtn.addEventListener("click", function () {
+                document.getElementById("quizResultsCard").classList.add("hidden");
+                document.getElementById("mcqSourceText").focus();
             });
         }
     }
 
     // =========================================================================
-    // Quick Revision Checklist
+    // Module 5: Learning Performance Overview
     // =========================================================================
 
-    function renderChecklistData(data) {
-        var summary = data.summary || { total: 0, completed: 0, pending: 0, completion_percent: 0 };
-        document.getElementById("checklistSummaryText").textContent =
-            summary.completed + " of " + summary.total + " topics completed (" + summary.completion_percent + "%)";
-        document.getElementById("checklistPercentBadge").textContent = summary.completion_percent + "%";
-        document.getElementById("checklistProgressBar").style.width = summary.completion_percent + "%";
-
-        var container = document.getElementById("checklistContainer");
-        var items = data.items || [];
-        if (items.length === 0) {
-            container.innerHTML = '<p class="empty-state">No checklist items yet. Generate a checklist from your notes or syllabus!</p>';
+    function renderScoreChart(container, trend) {
+        if (!container) return;
+        if (!trend || trend.length === 0) {
+            container.innerHTML = '<p class="empty-state">Complete an MCQ quiz to view your score trend chart.</p>';
             return;
         }
-
-        // Group Subject -> Unit
-        var breakdownMap = {};
-        (data.subject_breakdown || []).forEach(function (b) {
-            breakdownMap[b.subject_name] = b;
-        });
-
-        var grouped = {};
-        items.forEach(function (item) {
-            if (!grouped[item.subject_name]) grouped[item.subject_name] = {};
-            if (!grouped[item.subject_name][item.unit_name]) grouped[item.subject_name][item.unit_name] = [];
-            grouped[item.subject_name][item.unit_name].push(item);
-        });
-
-        var html = [];
-        Object.keys(grouped).forEach(function (subj) {
-            var subjStats = breakdownMap[subj] || { completed: 0, total: 0, percent: 0 };
-            html.push('<div class="checklist-subject-block">');
-            html.push(
-                '<div class="checklist-subject-header">' +
-                "<h4>Subject: " + utils.escapeHtml(subj) + "</h4>" +
-                '<span class="tag-pill">' + subjStats.completed + "/" + subjStats.total + " (" + subjStats.percent + "%)</span>" +
-                "</div>"
-            );
-
-            Object.keys(grouped[subj]).forEach(function (unit) {
-                html.push('<div class="checklist-unit-block">');
-                html.push("<h5>" + utils.escapeHtml(unit) + "</h5>");
-                html.push('<ul class="checklist-items">');
-                grouped[subj][unit].forEach(function (item) {
-                    var checkedAttr = item.is_completed ? "checked" : "";
-                    var doneClass = item.is_completed ? "completed" : "";
-                    html.push(
-                        '<li class="checklist-row ' + doneClass + '">' +
-                        '<label class="checklist-label">' +
-                        '<input type="checkbox" class="checklist-checkbox" data-id="' + item.id + '" ' + checkedAttr + ">" +
-                        "<span>" + utils.escapeHtml(item.topic_title) + "</span>" +
-                        "</label>" +
-                        '<button type="button" class="btn btn-danger-outline btn-xs delete-checklist-btn" data-id="' + item.id + '" aria-label="Delete topic">✕</button>' +
-                        "</li>"
-                    );
-                });
-                html.push("</ul></div>");
-            });
-
-            html.push("</div>");
-        });
-
-        container.innerHTML = html.join("");
-
-        container.querySelectorAll(".checklist-checkbox").forEach(function (cb) {
-            cb.addEventListener("change", async function () {
-                try {
-                    var updated = await utils.apiFetch("/api/checklist/items/" + cb.getAttribute("data-id"), {
-                        method: "PATCH",
-                        body: JSON.stringify({ is_completed: cb.checked }),
-                    });
-                    renderChecklistData(updated);
-                    loadDashboardOverview();
-                } catch (err) {
-                    cb.checked = !cb.checked;
-                    utils.showToast(err.message, "error");
-                }
-            });
-        });
-
-        container.querySelectorAll(".delete-checklist-btn").forEach(function (btn) {
-            btn.addEventListener("click", async function () {
-                try {
-                    var updated = await utils.apiFetch("/api/checklist/items/" + btn.getAttribute("data-id"), {
-                        method: "DELETE",
-                    });
-                    renderChecklistData(updated);
-                    loadDashboardOverview();
-                } catch (err) {
-                    utils.showToast(err.message, "error");
-                }
-            });
-        });
-    }
-
-    async function loadChecklist() {
-        try {
-            var data = await utils.apiFetch("/api/checklist");
-            renderChecklistData(data);
-        } catch (err) {
-            utils.showToast("Failed to load revision checklist: " + err.message, "error");
-        }
-    }
-
-    function initChecklistModule() {
-        var genForm = document.getElementById("checklistGenerateForm");
-        if (genForm) {
-            genForm.addEventListener("submit", async function (e) {
-                e.preventDefault();
-                setAlert("checklistError", "");
-                var btn = document.getElementById("generateChecklistBtn");
-                var docId = document.getElementById("checklistDocSelect").value || null;
-                var payload = {
-                    document_id: docId,
-                    subject_name: document.getElementById("checklistSubjectInput").value.trim() || "General",
-                    source_text: document.getElementById("checklistSourceText").value.trim(),
-                    source_type: docId ? "pdf" : "manual",
-                };
-
-                utils.setButtonLoading(btn, true, "Generating Checklist...");
-                try {
-                    var data = await utils.apiFetch("/api/checklist/generate", {
-                        method: "POST",
-                        body: JSON.stringify(payload),
-                    });
-                    renderChecklistData(data);
-                    utils.showToast("Added " + (data.added_count || 0) + " checklist topics!", "success");
-                    loadDashboardOverview();
-                } catch (err) {
-                    setAlert("checklistError", err.message);
-                } finally {
-                    utils.setButtonLoading(btn, false);
-                }
-            });
-        }
-
-        var manualForm = document.getElementById("manualChecklistForm");
-        if (manualForm) {
-            manualForm.addEventListener("submit", async function (e) {
-                e.preventDefault();
-                var btn = document.getElementById("addManualTopicBtn");
-                var payload = {
-                    subject_name: document.getElementById("manualSubjectInput").value.trim() || "General",
-                    unit_name: document.getElementById("manualUnitInput").value.trim() || "Unit 1",
-                    topic_title: document.getElementById("manualTopicInput").value.trim(),
-                };
-                utils.setButtonLoading(btn, true, "Adding...");
-                try {
-                    var data = await utils.apiFetch("/api/checklist/items", {
-                        method: "POST",
-                        body: JSON.stringify(payload),
-                    });
-                    renderChecklistData(data);
-                    document.getElementById("manualTopicInput").value = "";
-                    utils.showToast("Topic added to checklist!", "success");
-                    loadDashboardOverview();
-                } catch (err) {
-                    utils.showToast(err.message, "error");
-                } finally {
-                    utils.setButtonLoading(btn, false);
-                }
-            });
-        }
-    }
-
-    // =========================================================================
-    // Module 6: Voice Reader & Smart Dictation
-    // =========================================================================
-
-    function populateVoices() {
-        var selectEl = document.getElementById("voiceSelect");
-        if (!selectEl || !("speechSynthesis" in window)) return;
-        var voices = window.speechSynthesis.getVoices();
-        selectEl.innerHTML = '<option value="">Default Browser Voice</option>';
-        voices.forEach(function (v, idx) {
-            var opt = document.createElement("option");
-            opt.value = String(idx);
-            opt.textContent = v.name + " (" + v.lang + ")";
-            selectEl.appendChild(opt);
-        });
-    }
-
-    function speakText(text) {
-        var statusEl = document.getElementById("voiceStatus");
-        if (!("speechSynthesis" in window)) {
-            if (statusEl) statusEl.textContent = "Speech Synthesis is unsupported in this browser.";
-            return;
-        }
-        var content = (text || "").trim();
-        if (!content) {
-            utils.showToast("Enter or paste some text to read aloud.", "warning");
-            return;
-        }
-
-        window.speechSynthesis.cancel();
-        var utterance = new SpeechSynthesisUtterance(content);
-        var rateEl = document.getElementById("voiceRate");
-        utterance.rate = rateEl ? parseFloat(rateEl.value) : 1.0;
-
-        var selectEl = document.getElementById("voiceSelect");
-        var voices = window.speechSynthesis.getVoices();
-        if (selectEl && selectEl.value !== "" && voices[Number(selectEl.value)]) {
-            utterance.voice = voices[Number(selectEl.value)];
-        }
-
-        utterance.onstart = function () {
-            if (statusEl) statusEl.textContent = "Reading aloud...";
-        };
-        utterance.onpause = function () {
-            if (statusEl) statusEl.textContent = "Playback paused.";
-        };
-        utterance.onresume = function () {
-            if (statusEl) statusEl.textContent = "Resumed reading...";
-        };
-        utterance.onend = function () {
-            if (statusEl) statusEl.textContent = "Finished reading.";
-        };
-        utterance.onerror = function () {
-            if (statusEl) statusEl.textContent = "Speech playback stopped or encountered an error.";
-        };
-
-        window.speechSynthesis.speak(utterance);
-    }
-
-    function initVoiceModule() {
-        var unsupportedBox = document.getElementById("voiceReaderUnsupported");
-        if (!("speechSynthesis" in window)) {
-            if (unsupportedBox) unsupportedBox.classList.remove("hidden");
-        } else {
-            populateVoices();
-            if (typeof window.speechSynthesis.onvoiceschanged !== "undefined") {
-                window.speechSynthesis.onvoiceschanged = populateVoices;
-            }
-        }
-
-        var rateEl = document.getElementById("voiceRate");
-        var rateLabel = document.getElementById("voiceRateLabel");
-        if (rateEl && rateLabel) {
-            rateEl.addEventListener("input", function () {
-                rateLabel.textContent = parseFloat(rateEl.value).toFixed(1) + "x";
-            });
-        }
-
-        document.getElementById("voicePlayBtn").addEventListener("click", function () {
-            speakText(document.getElementById("voiceReaderText").value);
-        });
-        document.getElementById("voicePauseBtn").addEventListener("click", function () {
-            if ("speechSynthesis" in window && window.speechSynthesis.speaking) {
-                window.speechSynthesis.pause();
-                document.getElementById("voiceStatus").textContent = "Playback paused.";
-            }
-        });
-        document.getElementById("voiceResumeBtn").addEventListener("click", function () {
-            if ("speechSynthesis" in window && window.speechSynthesis.paused) {
-                window.speechSynthesis.resume();
-                document.getElementById("voiceStatus").textContent = "Resumed reading...";
-            }
-        });
-        document.getElementById("voiceStopBtn").addEventListener("click", function () {
-            if ("speechSynthesis" in window) {
-                window.speechSynthesis.cancel();
-                document.getElementById("voiceStatus").textContent = "Stopped.";
-            }
-        });
-
-        // Smart Dictation (Web Speech Recognition)
-        var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-        var compatAlert = document.getElementById("dictationCompatAlert");
-        var toggleBtn = document.getElementById("dictateToggleBtn");
-        var micDot = document.getElementById("dictateMicDot");
-        var btnLabel = document.getElementById("dictateBtnLabel");
-        var textarea = document.getElementById("dictationText");
-
-        if (!SpeechRec) {
-            compatAlert.textContent =
-                "Browser Speech Recognition API is not supported in this browser (try Chrome, Edge, or Safari). You can still edit or paste text directly below.";
-            compatAlert.classList.remove("hidden");
-            toggleBtn.disabled = true;
-        } else {
-            var recognition = new SpeechRec();
-            recognition.continuous = true;
-            recognition.interimResults = true;
-            state.recognition = recognition;
-
-            var finalizedText = "";
-
-            recognition.onstart = function () {
-                state.isRecording = true;
-                finalizedText = textarea.value ? textarea.value.trim() + " " : "";
-                micDot.classList.remove("hidden");
-                btnLabel.textContent = "Stop Dictation";
-                setAlert("dictationErrorAlert", "");
-            };
-
-            recognition.onresult = function (event) {
-                var interim = "";
-                for (var i = event.resultIndex; i < event.results.length; i++) {
-                    var transcript = event.results[i][0].transcript;
-                    if (event.results[i].isFinal) {
-                        finalizedText += transcript.trim() + " ";
-                    } else {
-                        interim += transcript;
-                    }
-                }
-                textarea.value = (finalizedText + interim).trim();
-            };
-
-            recognition.onerror = function (event) {
-                var msg = "Dictation error: " + event.error;
-                if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-                    msg = "Microphone access denied. Please allow microphone permission in your browser settings and try again.";
-                } else if (event.error === "no-speech") {
-                    msg = "No speech was detected. Please check your microphone and speak clearly.";
-                } else if (event.error === "audio-capture") {
-                    msg = "No microphone hardware detected on this device.";
-                }
-                setAlert("dictationErrorAlert", msg);
-            };
-
-            recognition.onend = function () {
-                state.isRecording = false;
-                micDot.classList.add("hidden");
-                btnLabel.textContent = "Start Dictation";
-            };
-
-            toggleBtn.addEventListener("click", function () {
-                if (state.isRecording) {
-                    recognition.stop();
-                } else {
-                    recognition.lang = document.getElementById("dictationLang").value || "en-US";
-                    try {
-                        recognition.start();
-                    } catch (err) {
-                        setAlert("dictationErrorAlert", "Could not start microphone dictation: " + err.message);
-                    }
-                }
-            });
-        }
-
-        document.getElementById("copyDictationBtn").addEventListener("click", function () {
-            utils.copyText(textarea.value, document.getElementById("copyDictationBtn"));
-        });
-        document.getElementById("clearDictationBtn").addEventListener("click", function () {
-            textarea.value = "";
-        });
-        document.getElementById("dictationToSummaryBtn").addEventListener("click", function () {
-            document.getElementById("summarySourceText").value = textarea.value;
-            switchSection("summarizer");
-        });
-        document.getElementById("dictationToAnalyserBtn").addEventListener("click", function () {
-            document.getElementById("analyserAnswerInput").value = textarea.value;
-            switchSection("analyser");
-        });
-    }
-
-    // =========================================================================
-    // Module 7: AI Answer Analyser
-    // =========================================================================
-
-    function renderAnswerAnalysis(analysis) {
-        var card = document.getElementById("analyserOutputCard");
-        card.classList.remove("hidden");
-        applyModeBadge(document.getElementById("analyserModeBadge"), analysis.generation_mode || analysis.mode, analysis.provider_label);
-        document.getElementById("analyserNotice").textContent = analysis.notice || "";
-        document.getElementById("analyserScoreValue").textContent = analysis.indicative_marks + " / " + analysis.max_marks;
-        document.getElementById("analyserDisclaimerBox").textContent = analysis.disclaimer;
-
-        var criteriaLabels = [
-            ["relevance", "Answer Relevance"],
-            ["concept_correctness", "Concept Correctness"],
-            ["completeness", "Completeness (Key Points)"],
-            ["grammar_clarity", "Grammar & Clarity"],
-            ["explanation_quality", "Explanation Quality"],
-        ];
-        var scores = analysis.criteria_scores || {};
-        document.getElementById("analyserCriteriaBars").innerHTML = criteriaLabels
-            .map(function (pair) {
-                var val = Number(scores[pair[0]] || 0);
+        var bars = trend
+            .map(function (pt) {
+                var score = Math.max(0, Math.min(Number(pt.score_percent || 0), 100));
+                var barCls = score >= 60 ? "score-bar-fill" : "score-bar-fill fill-yellow";
                 return (
-                    '<div class="criteria-item">' +
-                    '<div class="subject-progress-head">' +
-                    "<span>" + pair[1] + "</span>" +
-                    "<strong>" + val + "%</strong>" +
-                    "</div>" +
-                    '<div class="progress-track"><div class="progress-fill" style="width:' + val + '%;"></div></div>' +
+                    '<div class="score-bar-col">' +
+                    '<span class="score-bar-val">' + score + "%</span>" +
+                    '<div class="score-bar-track"><div class="' + barCls + '" style="height: ' + Math.max(score, 6) + '%;"></div></div>' +
+                    '<span class="score-bar-label" title="' + utils.escapeHtml(pt.completed_at) + '">' + utils.escapeHtml(pt.label) + "</span>" +
                     "</div>"
                 );
             })
             .join("");
 
-        function fillBullets(elId, arr) {
-            document.getElementById(elId).innerHTML = (arr || [])
-                .map(function (item) {
-                    return "<li>" + utils.escapeHtml(item) + "</li>";
-                })
-                .join("");
-        }
-
-        fillBullets("analyserStrengthsList", analysis.strengths);
-        fillBullets("analyserMissingList", analysis.missing_concepts);
-        fillBullets("analyserImprovementsList", analysis.suggested_improvements);
-
-        state.lastSampleAnswer = analysis.improved_sample_answer || "";
-        document.getElementById("analyserSampleAnswer").textContent = state.lastSampleAnswer;
-    }
-
-    function initAnalyserModule() {
-        var form = document.getElementById("analyserForm");
-        if (form) {
-            form.addEventListener("submit", async function (e) {
-                e.preventDefault();
-                setAlert("analyserError", "");
-                var btn = document.getElementById("analyseAnswerBtn");
-                var payload = {
-                    subject_name: document.getElementById("analyserSubjectInput").value.trim() || "General",
-                    max_marks: Number(document.getElementById("analyserMarksSelect").value || 10),
-                    document_id: document.getElementById("analyserDocSelect").value || null,
-                    question_text: document.getElementById("analyserQuestionInput").value.trim(),
-                    student_answer: document.getElementById("analyserAnswerInput").value.trim(),
-                };
-
-                utils.setButtonLoading(btn, true, "Analysing Answer...");
-                try {
-                    var data = await utils.apiFetch("/api/answer-analyser/evaluate", {
-                        method: "POST",
-                        body: JSON.stringify(payload),
-                    });
-                    renderAnswerAnalysis(data.analysis);
-                    utils.showToast("Answer evaluation complete!", "success");
-                    loadDashboardOverview();
-                } catch (err) {
-                    setAlert("analyserError", err.message);
-                } finally {
-                    utils.setButtonLoading(btn, false);
-                }
-            });
-        }
-
-        var copyBtn = document.getElementById("copySampleAnswerBtn");
-        if (copyBtn) copyBtn.addEventListener("click", function () {
-            utils.copyText(state.lastSampleAnswer, copyBtn);
-        });
-    }
-
-    // =========================================================================
-    // Module 8: Learning Performance Overview
-    // =========================================================================
-
-    function renderSamplePerformance(sampleRef) {
-        var box = document.getElementById("samplePerformanceContent");
-        if (!box || !sampleRef) return;
-        var sum = sampleRef.summary;
-        var subjectsHtml = (sampleRef.subject_progress || [])
-            .map(function (s) {
-                return (
-                    '<div class="subject-progress-row">' +
-                    '<div class="subject-progress-head">' +
-                    "<strong>" + utils.escapeHtml(s.subject_name) + "</strong>" +
-                    '<span class="muted">Topics: ' + s.completed_topics + "/" + (s.completed_topics + s.pending_topics) +
-                    " • Avg MCQ: " + s.avg_quiz_score + "%</span>" +
-                    "</div>" +
-                    '<div class="progress-track"><div class="progress-fill" style="width:' + s.progress_percent + '%;"></div></div>' +
-                    "</div>"
-                );
-            })
-            .join("");
-
-        box.innerHTML =
-            '<div class="sample-stats-row">' +
-            "<span>Sample Tests: <strong>" + sum.quizzes_taken + "</strong></span>" +
-            "<span>Sample Avg Score: <strong>" + sum.average_score + "%</strong></span>" +
-            "<span>Sample Completed Topics: <strong>" + sum.completed_topics + "/" + sum.total_topics + "</strong></span>" +
-            "</div>" +
-            '<div class="stack-list">' + subjectsHtml + "</div>";
+        container.innerHTML = '<div class="score-bars-chart">' + bars + "</div>";
     }
 
     async function loadPerformanceOverview() {
         try {
             var data = await utils.apiFetch("/api/performance");
             var sum = data.summary || {};
-            document.getElementById("perfQuizzesTaken").textContent = sum.quizzes_taken || 0;
-            document.getElementById("perfAvgScore").textContent = (sum.average_score || 0) + "%";
-            document.getElementById("perfBestScore").textContent = (sum.best_score || 0) + "%";
-            document.getElementById("perfCompletedTopics").textContent = sum.completed_topics || 0;
-            document.getElementById("perfPendingTopics").textContent = sum.pending_topics || 0;
-            document.getElementById("perfOverallCompletion").textContent = (sum.overall_completion_percent || 0) + "%";
 
+            document.getElementById("perfQuizzesTaken").textContent = sum.completed_tests || 0;
+            document.getElementById("perfAvgScore").textContent = (sum.average_score || 0) + "%";
+            document.getElementById("perfBestScore").textContent = (sum.highest_score || 0) + "%";
+
+            var totalOutputs = (sum.total_pdfs || 0) + (sum.total_summaries || 0) + (sum.total_two_mark_questions || 0);
+            document.getElementById("perfStudyOutputs").textContent = totalOutputs;
+            document.getElementById("perfOutputBreakdown").textContent =
+                (sum.total_pdfs || 0) + " PDFs • " +
+                (sum.total_summaries || 0) + " summaries • " +
+                (sum.total_two_mark_questions || 0) + " 2-mark Qs";
+
+            renderScoreChart(document.getElementById("perfScoreChart"), data.score_trend || []);
             renderSubjectProgressBars(document.getElementById("perfSubjectsList"), data.subject_progress || []);
             renderActivitiesList(document.getElementById("perfActivitiesList"), data.recent_activities || []);
 
             var quizBox = document.getElementById("perfQuizHistoryList");
             var history = data.quiz_history || [];
             if (history.length === 0) {
-                quizBox.innerHTML = '<p class="empty-state">No actual MCQ quiz scores recorded yet.</p>';
+                quizBox.innerHTML = '<p class="empty-state">No MCQ tests completed yet.</p>';
             } else {
                 quizBox.innerHTML = history
                     .map(function (q) {
@@ -1447,32 +1178,95 @@
                             '<div class="item-row">' +
                             '<div class="item-main">' +
                             "<strong>" + utils.escapeHtml(q.subject_name) + "</strong>" +
-                            '<small class="muted"> • ' + utils.escapeHtml(q.completed_at) + "</small>" +
+                            '<small class="muted"> &bull; ' + utils.escapeHtml(q.completed_at) + "</small>" +
                             "</div>" +
+                            '<div class="btn-group">' +
                             '<span class="marks-pill">' + q.correct_count + "/" + q.total_questions + " (" + q.score_percent + "%)</span>" +
+                            '<button type="button" class="btn btn-outline btn-xs perf-review-btn" data-id="' + q.id + '">Review</button>' +
+                            "</div>" +
                             "</div>"
                         );
                     })
                     .join("");
-            }
 
-            state.sampleReference = data.sample_reference;
-            renderSamplePerformance(state.sampleReference);
+                quizBox.querySelectorAll(".perf-review-btn").forEach(function (btn) {
+                    btn.addEventListener("click", async function () {
+                        try {
+                            var detail = await utils.apiFetch("/api/mcq/results/" + btn.getAttribute("data-id"));
+                            switchSection("mcq");
+                            renderQuizResults(detail.result);
+                        } catch (err) {
+                            utils.showToast(err.message, "error");
+                        }
+                    });
+                });
+            }
         } catch (err) {
-            utils.showToast("Failed to load performance overview: " + err.message, "error");
+            utils.showToast("Failed to load learning performance: " + err.message, "error");
         }
     }
 
-    function initPerformanceModule() {
-        var toggleBtn = document.getElementById("toggleSamplePerfBtn");
-        var sampleCard = document.getElementById("samplePerformanceCard");
-        if (toggleBtn && sampleCard) {
-            toggleBtn.addEventListener("click", function () {
-                state.showSamplePerformance = !state.showSamplePerformance;
-                sampleCard.classList.toggle("hidden", !state.showSamplePerformance);
-                toggleBtn.textContent = state.showSamplePerformance
-                    ? "Hide Sample Reference Data"
-                    : "Show Sample Reference Data";
+    // =========================================================================
+    // Supporting Section: User Profile & Settings
+    // =========================================================================
+
+    function initSettingsModule() {
+        var profileForm = document.getElementById("profileForm");
+        if (profileForm) {
+            profileForm.addEventListener("submit", async function (e) {
+                e.preventDefault();
+                setAlert("profileAlert", "");
+                var btn = document.getElementById("saveProfileBtn");
+                var payload = {
+                    full_name: document.getElementById("profileFullName").value.trim(),
+                    preferred_subject: document.getElementById("profilePreferredSubject").value.trim(),
+                    study_goal: document.getElementById("profileStudyGoal").value.trim(),
+                };
+
+                utils.setButtonLoading(btn, true, "Saving...");
+                try {
+                    var data = await utils.apiFetch("/api/profile", {
+                        method: "PATCH",
+                        body: JSON.stringify(payload),
+                    });
+                    updateDisplayedUsername(data.profile.full_name);
+                    setAlert("profileAlert", data.message || "Profile saved.", "success");
+                    utils.showToast("Profile updated!", "success");
+                    loadDashboardOverview();
+                } catch (err) {
+                    setAlert("profileAlert", err.message, "error");
+                } finally {
+                    utils.setButtonLoading(btn, false);
+                }
+            });
+        }
+
+        var passwordForm = document.getElementById("passwordForm");
+        if (passwordForm) {
+            passwordForm.addEventListener("submit", async function (e) {
+                e.preventDefault();
+                setAlert("passwordAlert", "");
+                var btn = document.getElementById("savePasswordBtn");
+                var payload = {
+                    current_password: document.getElementById("currentPassword").value,
+                    new_password: document.getElementById("newPassword").value,
+                    confirm_new_password: document.getElementById("confirmNewPassword").value,
+                };
+
+                utils.setButtonLoading(btn, true, "Updating...");
+                try {
+                    var data = await utils.apiFetch("/api/profile/password", {
+                        method: "POST",
+                        body: JSON.stringify(payload),
+                    });
+                    passwordForm.reset();
+                    setAlert("passwordAlert", data.message || "Password updated.", "success");
+                    utils.showToast("Password updated!", "success");
+                } catch (err) {
+                    setAlert("passwordAlert", err.message, "error");
+                } finally {
+                    utils.setButtonLoading(btn, false);
+                }
             });
         }
     }
@@ -1517,14 +1311,10 @@
     document.addEventListener("DOMContentLoaded", function () {
         initGreetingAndPopup();
         initNavigationAndLogout();
-        initMaterialsModule();
-        initSummarizerModule();
+        initPdfAndSummarizerModule();
         initTwoMarkModule();
         initMcqModule();
-        initChecklistModule();
-        initVoiceModule();
-        initAnalyserModule();
-        initPerformanceModule();
+        initSettingsModule();
 
         // Hydrate user's persisted records from SQLite
         loadDashboardOverview();
@@ -1532,6 +1322,5 @@
         loadSavedNotes();
         loadSavedTwoMark();
         loadQuizHistory();
-        loadChecklist();
     });
 })();

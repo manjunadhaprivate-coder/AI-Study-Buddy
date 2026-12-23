@@ -1,8 +1,8 @@
-# AI Study Buddy & Exam Helper (PS-02 – AI & Education)
+# AI Study Buddy
 
 > **Study Smarter. Prepare Better. Achieve More.**
 
-A full-stack educational SaaS web application built with **Flask**, **SQLite**, **PyMuPDF (`pymupdf-lite`)**, **HTML5/CSS3**, and **Vanilla JavaScript**. Ready for both **local execution** and **free Vercel Python serverless demonstration**.
+A focused educational web application built with **Flask**, **SQLite**, **PyMuPDF (`pymupdf-lite`)**, **HTML5/CSS3**, and **Vanilla JavaScript** in a light green, yellow, and white glassmorphism design.
 
 ---
 
@@ -11,57 +11,54 @@ A full-stack educational SaaS web application built with **Flask**, **SQLite**, 
 ```text
 AI_StudyBuddy/
 ├── api/
-│   └── index.py               # Vercel Python serverless WSGI entry point
+│   └── index.py               # Serverless WSGI entry point
 ├── app.py                     # Flask application factory, pages, and protected REST APIs
 ├── vercel.json                # Vercel routing & framework configuration
 ├── .vercelignore              # Excludes local venv, tests, DB, and .env from Vercel bundle
-├── requirements.txt           # Production runtime dependencies (lightweight for Vercel)
+├── requirements.txt           # Production runtime dependencies
 ├── requirements-dev.txt       # Local testing dependencies (pytest)
 ├── .env                       # Local environment config (gitignored)
 ├── .env.example               # Example environment configuration
-├── README.md                  # Documentation and deployment guide
+├── README.md                  # Project documentation
 ├── database/
 │   ├── __init__.py
-│   ├── database.db            # Local SQLite database (auto-initialized; uses /tmp on Vercel)
-│   └── db_init.py             # Schema (10 tables), demo seeding & serverless /tmp path logic
+│   ├── database.db            # Local SQLite database (migrated safely without reset)
+│   └── db_init.py             # Schema, safe additive migrations & progress sync
 ├── templates/
-│   ├── base.html              # Base layout, theme init, CSRF meta, shared scripts
+│   ├── base.html              # Base layout, CSRF meta, shared scripts
 │   ├── index.html             # Landing page
 │   ├── register.html          # Student registration page
-│   ├── login.html             # Student login page (+ 1-click Demo Student option)
-│   └── dashboard.html         # Protected 8-module student workspace & welcome modal
+│   ├── login.html             # Student login page
+│   └── dashboard.html         # Protected 5-module student workspace & Settings
 ├── static/
 │   ├── css/
-│   │   └── style.css          # Purple / Indigo / Blue / White Light & Dark theme
+│   │   └── style.css          # Green, Yellow & White Glassmorphism design system
 │   └── js/
-│       ├── script.js          # Shared Fetch API, CSRF, markdown, theme & greeting helpers
-│       ├── auth.js            # Registration, login & demo login handlers
-│       └── dashboard.js       # All 8 modules, Quick Revision Checklist & Voice APIs
+│       ├── script.js          # Shared Fetch API, CSRF, markdown & greeting helpers
+│       ├── auth.js            # Registration & login validation handlers
+│       └── dashboard.js       # 5 core modules + Settings & Profile interactivity
 ├── services/
 │   ├── __init__.py
-│   ├── ai_service.py          # Secure env-based AI client + clearly labelled DEMO MODE
-│   └── pdf_service.py         # PyMuPDF validation, size caps & in-memory/temp extraction
+│   ├── ai_service.py          # Secure env-based AI client + grounded local study engine
+│   └── pdf_service.py         # PyMuPDF validation, OCR detection & text extraction
 ├── utils/
 │   ├── __init__.py
-│   └── auth.py                # Werkzeug hashing, validation, CSRF & serverless session guard
-├── uploads/                   # Local user PDF uploads (uses /tmp on Vercel)
+│   └── auth.py                # Werkzeug hashing, validation, CSRF & session guards
+├── uploads/                   # User-isolated PDF uploads
 └── tests/
     └── test_app.py            # Automated end-to-end pytest suite
 ```
 
 ---
 
-## Core Modules Implemented
+## Core Modules
 
-1. **Module 1 — Student Dashboard**: Local-time personalized welcome popup (`Good Morning / Afternoon / Evening / Night`) on new login, KPI stat cards, subject progress bars, recent learning activities, and quick navigation tiles.
-2. **Module 2 — PDF Upload & Text Extraction**: PyMuPDF (`pymupdf-lite`) extraction with `.pdf` extension & magic-byte validation, file-size limits (`10 MB` local / `4 MB` Vercel serverless payload safe cap), corrupted & password-protected PDF detection, drag-and-drop, and direct lecture notes pasting.
-3. **Module 3 — AI Notes Summarizer**: Generates heading/bullet summaries with highlighted concepts, regenerate, copy, `.md` download, and listen-aloud actions.
-4. **Module 4 — 2-Mark Question Generator**: Converts notes, PDFs, or syllabus topics into B.Tech semester exam 2-mark Q&A organized subject-wise and unit-wise.
-5. **Module 5 — Randomized MCQ Generator**: Shuffles both question order and 4-option answer order, scores quizzes server-side, displays explanations, and persists results in SQLite.
-6. **Module 6 — Voice Reader & Smart Dictation**: Text-to-speech (`Play`, `Pause`, `Resume`, `Stop`, adjustable `0.5x–2.0x` rate) via Speech Synthesis API, plus Speech Recognition dictation with permission & compatibility handling.
-7. **Module 7 — AI Answer Analyser**: Evaluates relevance, concept correctness, missing points, grammar/clarity, and explanation quality with indicative marks, disclaimer, and improved sample answer.
-8. **Module 8 — Learning Performance Overview**: Real per-student SQLite analytics clearly separated from an optional `SAMPLE DATA` reference benchmark.
-9. **Quick Revision Checklist**: Extracts unit-wise checklist topics from PDFs, pasted notes, or syllabus text and persists completed/pending progress in SQLite.
+1. **Student Dashboard**: Time-aware personal greeting, four live database metric cards (`Total PDFs`, `Total Summaries`, `Total 2-Mark Questions`, `Total MCQ Tests`), circular study progress indicator, quick access shortcuts, recent activities, and motivational card.
+2. **PDF Upload & AI Notes Summarizer**: Validated PDF uploads via PyMuPDF with OCR detection for image-only PDFs, manual lecture note pasting, organized summaries (headings, concepts, definitions, formulas, examples), plus Regenerate, Copy, Download, and Clear controls.
+3. **2-Mark Question Generator**: Concise, exam-oriented short questions and 2–4 sentence answers organized by subject and unit, with Regenerate, Copy All, Download, and Clear controls.
+4. **Randomized MCQ Generator**: Shuffled question order and 4-option order, step-by-step quiz navigation (`Previous`, `Next`, question counter, progress bar), duplicate-submission prevention, and detailed result breakdown (`Total`, `Correct`, `Incorrect`, `Unanswered`, `Score`, `Percentage`, review, and explanations).
+5. **Learning Performance Overview**: Actual student database analytics (`Completed MCQ Tests`, `Average Score`, `Highest Score`, score chart, subject-wise breakdown, and activity history) with clean empty states.
+6. **Profile & Settings**: Update display name, preferred subject, study goal, and account password.
 
 ---
 
@@ -80,7 +77,7 @@ AI_StudyBuddy/
    ```powershell
    .\.venv\Scripts\python.exe app.py
    ```
-   Open `http://127.0.0.1:5000`. You can register a new student account or click **Try Demo Student Account** (`demo@aistudybuddy.edu` / `DemoPass123`) on the login page.
+   Open `http://127.0.0.1:5000` in your browser.
 4. **Run automated tests**:
    ```powershell
    .\.venv\Scripts\pytest.exe -v
@@ -88,11 +85,11 @@ AI_StudyBuddy/
 
 ---
 
-## Vercel Deployment (Free Demo Tier)
+## AI API Configuration
 
-- **Entry Point**: `api/index.py` (imports Flask `app` from `app.py`)
-- **Configuration**: `vercel.json` (`"framework": null` with `/(.*) -> /api/index` rewrite)
-- **Temporary Storage**: On Vercel, the filesystem is read-only outside `/tmp`. The app automatically switches `DATABASE_PATH` to `/tmp/ai_study_buddy/database.db` and `UPLOAD_FOLDER` to `/tmp/ai_study_buddy/uploads`, re-initializes the database automatically if `/tmp` recycles, seeds the Demo Student account, and caps PDF upload size at `4 MB` to stay under Vercel's `4.5 MB` request body limit.
-- **Required Environment Variables**: **None required** for free Demo Mode (a deterministic demo session key and `DEMO MODE` AI fallback activate automatically). Optionally set:
-  - `FLASK_SECRET_KEY` (recommended long random secret)
-  - `GEMINI_API_KEY` or `OPENAI_API_KEY` (optional for Live AI instead of Demo Mode)
+API keys are read strictly on the Python backend from `.env` or environment variables and are never exposed in frontend code:
+
+- **Google Gemini**: Set `AI_PROVIDER=gemini` (or `auto`) and `GEMINI_API_KEY=<your-key>`.
+- **OpenAI**: Set `AI_PROVIDER=openai` (or `auto`) and `OPENAI_API_KEY=<your-key>`.
+- **Custom OpenAI-Compatible Endpoint**: Set `AI_PROVIDER=custom`, `AI_API_KEY`, `AI_BASE_URL`, and `AI_MODEL`.
+- If no external API key is configured, the backend uses its built-in extractive study engine grounded strictly in your supplied study material.

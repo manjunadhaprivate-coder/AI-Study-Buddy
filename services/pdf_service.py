@@ -114,8 +114,9 @@ def process_and_save_pdf(
         combined_text = clean_extracted_text("\n\n".join(page_texts))
         if not combined_text:
             raise PDFProcessingError(
-                "No extractable text was found in this PDF (it may contain only scanned images). "
-                "Please upload a text-based PDF or paste your notes directly."
+                "No extractable text was found in this PDF. It appears to contain scanned images or non-selectable pages, "
+                "so OCR (Optical Character Recognition) is required to convert it to text. "
+                "Please upload a text-based PDF, run OCR first, or paste your study notes manually."
             )
     except PDFProcessingError:
         raise

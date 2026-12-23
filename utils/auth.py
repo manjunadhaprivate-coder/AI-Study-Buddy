@@ -131,7 +131,11 @@ def load_current_user() -> Optional[dict]:
     conn = get_connection(db_path)
     try:
         row = conn.execute(
-            "SELECT id, full_name, email, created_at, last_login_at FROM users WHERE id = ?",
+            """
+            SELECT id, full_name, email, study_goal, preferred_subject, created_at, last_login_at
+            FROM users
+            WHERE id = ?
+            """,
             (user_id,),
         ).fetchone()
         if not row:
@@ -149,7 +153,11 @@ def load_current_user() -> Optional[dict]:
                 )
                 conn.commit()
                 row = conn.execute(
-                    "SELECT id, full_name, email, created_at, last_login_at FROM users WHERE id = ?",
+                    """
+                    SELECT id, full_name, email, study_goal, preferred_subject, created_at, last_login_at
+                    FROM users
+                    WHERE id = ?
+                    """,
                     (user_id,),
                 ).fetchone()
 

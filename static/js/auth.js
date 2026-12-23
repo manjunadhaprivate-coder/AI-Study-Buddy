@@ -29,7 +29,6 @@
     }
 
     document.addEventListener("DOMContentLoaded", function () {
-        // Password visibility toggles
         document.querySelectorAll(".toggle-password").forEach(function (btn) {
             btn.addEventListener("click", function () {
                 var target = document.getElementById(btn.getAttribute("data-target"));
@@ -40,7 +39,6 @@
             });
         });
 
-        // Password strength live indicator
         var pwInput = document.getElementById("password");
         var strengthFill = document.getElementById("strengthFill");
         var strengthText = document.getElementById("strengthText");
@@ -57,14 +55,13 @@
                     "Strong password!",
                     "Very strong password!",
                 ];
-                var colors = ["transparent", "#ef4444", "#f59e0b", "#3b82f6", "#10b981", "#6366f1"];
+                var colors = ["transparent", "#C94A4A", "#E8C547", "#E8C547", "#477A58", "#396547"];
                 strengthFill.style.width = val ? widths[score] : "0%";
                 strengthFill.style.background = colors[score];
                 strengthText.textContent = val ? labels[score] : labels[0];
             });
         }
 
-        // Registration Form
         var registerForm = document.getElementById("registerForm");
         if (registerForm) {
             registerForm.addEventListener("submit", async function (e) {
@@ -116,16 +113,22 @@
             });
         }
 
-        // Login Form
         var loginForm = document.getElementById("loginForm");
         if (loginForm) {
-            async function submitLoginCredentials(email, password, btn, loadingText) {
+            loginForm.addEventListener("submit", async function (e) {
+                e.preventDefault();
                 hideAuthAlert();
+
+                var email = document.getElementById("email").value.trim();
+                var password = document.getElementById("password").value;
+                var btn = document.getElementById("loginBtn");
+
                 if (!email || !password) {
                     showAuthAlert("Please enter both your email address and password.", "error");
                     return;
                 }
-                utils.setButtonLoading(btn, true, loadingText || "Signing In...");
+
+                utils.setButtonLoading(btn, true, "Signing In...");
                 try {
                     var data = await utils.apiFetch("/api/auth/login", {
                         method: "POST",
@@ -137,26 +140,7 @@
                     showAuthAlert(err.message, "error");
                     utils.setButtonLoading(btn, false);
                 }
-            }
-
-            loginForm.addEventListener("submit", function (e) {
-                e.preventDefault();
-                var email = document.getElementById("email").value.trim();
-                var password = document.getElementById("password").value;
-                var btn = document.getElementById("loginBtn");
-                submitLoginCredentials(email, password, btn, "Signing In...");
             });
-
-            var demoBtn = document.getElementById("demoLoginBtn");
-            if (demoBtn) {
-                demoBtn.addEventListener("click", function () {
-                    var demoEmail = demoBtn.getAttribute("data-demo-email") || "";
-                    var demoPassword = demoBtn.getAttribute("data-demo-password") || "";
-                    document.getElementById("email").value = demoEmail;
-                    document.getElementById("password").value = demoPassword;
-                    submitLoginCredentials(demoEmail, demoPassword, demoBtn, "Opening Demo...");
-                });
-            }
         }
     });
 })();

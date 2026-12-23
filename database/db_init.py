@@ -4,13 +4,8 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from werkzeug.security import generate_password_hash
-
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BASE_DIR / "database" / "database.db"
-DEMO_USER_EMAIL = "demo@aistudybuddy.edu"
-DEMO_USER_NAME = "Demo Student"
-DEMO_USER_PASSWORD = "DemoPass123"
 
 
 def is_serverless_env() -> bool:
@@ -67,131 +62,21 @@ def get_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
     return conn
 
 
-def seed_demo_account(conn: sqlite3.Connection) -> None:
-    """Seed an isolated demo student account with starter materials for instant free demos."""
-    if os.getenv("SEED_DEMO_USER", "true").strip().lower() == "false":
-        return
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Apply additive, non-destructive migrations to preserve all existing records."""
+    user_cols = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+    if "study_goal" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN study_goal TEXT NOT NULL DEFAULT ''")
+    if "preferred_subject" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN preferred_subject TEXT NOT NULL DEFAULT ''")
 
-    existing = conn.execute(
-        "SELECT id FROM users WHERE LOWER(email) = LOWER(?)",
-        (DEMO_USER_EMAIL,),
-    ).fetchone()
-    if existing:
-        return
-
-    pw_hash = generate_password_hash(DEMO_USER_PASSWORD)
-    cur = conn.execute(
-        "INSERT INTO users (full_name, email, password_hash) VALUES (?, ?, ?)",
-        (DEMO_USER_NAME, DEMO_USER_EMAIL, pw_hash),
-    )
-    demo_user_id = int(cur.lastrowid)
-    subj_id, subj_name = get_or_create_subject(conn, demo_user_id, "Java Programming")
-
-    starter_notes = (
-        "Unit 1: Introduction to Java, Classes and Objects, Constructors, Data Types.\n"
-        "Unit 2: Inheritance, Polymorphism, Interfaces.\n"
-        "Java is an object-oriented language compiled into platform-independent bytecode executed by the JVM. "
-        "Encapsulation protects object state using access modifiers, while inheritance and polymorphism support clean code reuse."
-    )
-    doc_cur = conn.execute(
-        """
-        INSERT INTO uploaded_documents (
-            user_id, subject_id, subject_name, original_filename, stored_filename,
-            file_size, page_count, extracted_text, source_type
-        )
-        VALUES (?, ?, ?, ?, '', ?, 1, ?, 'pasted')
-        """,
-        (
-            demo_user_id,
-            subj_id,
-            subj_name,
-            "Java OOP Starter Notes",
-            len(starter_notes.encode("utf-8")),
-            starter_notes,
-        ),
-    )
-    doc_id = int(doc_cur.lastrowid)
-
-    conn.execute(
-        """
-        INSERT INTO study_notes (
-            user_id, subject_id, document_id, subject_name, title,
-            source_excerpt, summary_markdown, key_concepts_json,
-            generation_mode, provider_label
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'demo', 'DEMO MODE')
-        """,
-        (
-            demo_user_id,
-            subj_id,
-            doc_id,
-            subj_name,
-            "Java OOP Quick Summary (Starter)",
-            starter_notes[:240],
-            "## Overview\nJava compiles source code into bytecode executed on the JVM for platform independence.\n\n"
-            "## Key Concepts Highlighted\n- **Classes and Objects**: Blueprints and runtime instances.\n"
-            "- **Inheritance**: Reusing properties and methods from a parent class.\n"
-            "- **Polymorphism**: Method overloading and overriding for flexible behavior.",
-            '["Classes and Objects", "Inheritance", "Polymorphism", "JVM Bytecode"]',
-        ),
-    )
-
-    starter_questions = [
-        (
-            "Unit 1",
-            "Define Encapsulation in Java.",
-            "Encapsulation binds data variables and methods inside a single class and restricts direct access using access modifiers like private with public getters/setters.",
-        ),
-        (
-            "Unit 2",
-            "What is Polymorphism in Java?",
-            "Polymorphism allows one interface or method name to exhibit multiple behaviors through compile-time method overloading and runtime method overriding.",
-        ),
-    ]
-    for unit_name, q_text, a_text in starter_questions:
-        conn.execute(
-            """
-            INSERT INTO generated_questions (
-                user_id, subject_id, document_id, subject_name, unit_name,
-                question_text, answer_text, marks, generation_mode, provider_label
-            )
-            VALUES (?, ?, ?, ?, ?, ?, ?, 2, 'demo', 'DEMO MODE')
-            """,
-            (demo_user_id, subj_id, doc_id, subj_name, unit_name, q_text, a_text),
-        )
-
-    starter_topics = [
-        ("Unit 1", "Introduction to Java", 1),
-        ("Unit 1", "Classes and Objects", 1),
-        ("Unit 1", "Constructors", 0),
-        ("Unit 2", "Inheritance", 0),
-        ("Unit 2", "Polymorphism", 0),
-    ]
-    for unit_name, topic_title, done in starter_topics:
-        conn.execute(
-            """
-            INSERT INTO revision_checklist (
-                user_id, subject_id, subject_name, unit_name, topic_title,
-                is_completed, source_type, generation_mode
-            )
-            VALUES (?, ?, ?, ?, ?, ?, 'manual', 'demo')
-            """,
-            (demo_user_id, subj_id, subj_name, unit_name, topic_title, done),
-        )
-
-    log_activity(
-        conn,
-        demo_user_id,
-        "account",
-        "Demo workspace initialized",
-        "Starter Java Programming materials ready for exploration",
-        subj_name,
-    )
-    sync_student_progress(conn, demo_user_id)
+    mcq_cols = {row["name"] for row in conn.execute("PRAGMA table_info(mcq_questions)").fetchall()}
+    if "topic_label" not in mcq_cols:
+        conn.execute("ALTER TABLE mcq_questions ADD COLUMN topic_label TEXT NOT NULL DEFAULT ''")
 
 
 def init_db(db_path: Optional[str] = None) -> str:
-    """Initialize all SQLite tables, indexes, and optional demo user if absent."""
+    """Initialize SQLite tables and indexes safely without altering existing data."""
     resolved = get_db_path(db_path)
     conn = get_connection(resolved)
     try:
@@ -202,6 +87,8 @@ def init_db(db_path: Optional[str] = None) -> str:
                 full_name TEXT NOT NULL,
                 email TEXT NOT NULL UNIQUE,
                 password_hash TEXT NOT NULL,
+                study_goal TEXT NOT NULL DEFAULT '',
+                preferred_subject TEXT NOT NULL DEFAULT '',
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 last_login_at TEXT
             );
@@ -242,8 +129,8 @@ def init_db(db_path: Optional[str] = None) -> str:
                 source_excerpt TEXT NOT NULL DEFAULT '',
                 summary_markdown TEXT NOT NULL,
                 key_concepts_json TEXT NOT NULL DEFAULT '[]',
-                generation_mode TEXT NOT NULL DEFAULT 'demo',
-                provider_label TEXT NOT NULL DEFAULT 'DEMO MODE',
+                generation_mode TEXT NOT NULL DEFAULT 'local',
+                provider_label TEXT NOT NULL DEFAULT 'Local Study Engine',
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
                 FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE SET NULL,
@@ -260,8 +147,8 @@ def init_db(db_path: Optional[str] = None) -> str:
                 question_text TEXT NOT NULL,
                 answer_text TEXT NOT NULL,
                 marks INTEGER NOT NULL DEFAULT 2,
-                generation_mode TEXT NOT NULL DEFAULT 'demo',
-                provider_label TEXT NOT NULL DEFAULT 'DEMO MODE',
+                generation_mode TEXT NOT NULL DEFAULT 'local',
+                provider_label TEXT NOT NULL DEFAULT 'Local Study Engine',
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
                 FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE SET NULL,
@@ -273,11 +160,12 @@ def init_db(db_path: Optional[str] = None) -> str:
                 user_id INTEGER NOT NULL,
                 quiz_session_id TEXT NOT NULL,
                 subject_name TEXT NOT NULL DEFAULT 'General',
+                topic_label TEXT NOT NULL DEFAULT '',
                 question_text TEXT NOT NULL,
                 options_json TEXT NOT NULL,
                 correct_answer TEXT NOT NULL,
                 explanation TEXT NOT NULL DEFAULT '',
-                generation_mode TEXT NOT NULL DEFAULT 'demo',
+                generation_mode TEXT NOT NULL DEFAULT 'local',
                 created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
             );
@@ -292,24 +180,8 @@ def init_db(db_path: Optional[str] = None) -> str:
                 correct_count INTEGER NOT NULL,
                 score_percent REAL NOT NULL,
                 answers_json TEXT NOT NULL DEFAULT '[]',
-                generation_mode TEXT NOT NULL DEFAULT 'demo',
+                generation_mode TEXT NOT NULL DEFAULT 'local',
                 completed_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-                FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE SET NULL
-            );
-
-            CREATE TABLE IF NOT EXISTS revision_checklist (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                user_id INTEGER NOT NULL,
-                subject_id INTEGER,
-                subject_name TEXT NOT NULL DEFAULT 'General',
-                unit_name TEXT NOT NULL DEFAULT 'General Topics',
-                topic_title TEXT NOT NULL,
-                is_completed INTEGER NOT NULL DEFAULT 0,
-                source_type TEXT NOT NULL DEFAULT 'manual',
-                generation_mode TEXT NOT NULL DEFAULT 'demo',
-                created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
-                updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
                 FOREIGN KEY (subject_id) REFERENCES subjects(id) ON DELETE SET NULL
             );
@@ -348,12 +220,11 @@ def init_db(db_path: Optional[str] = None) -> str:
             CREATE INDEX IF NOT EXISTS idx_questions_user ON generated_questions(user_id);
             CREATE INDEX IF NOT EXISTS idx_mcq_user_session ON mcq_questions(user_id, quiz_session_id);
             CREATE INDEX IF NOT EXISTS idx_quiz_results_user ON quiz_results(user_id);
-            CREATE INDEX IF NOT EXISTS idx_checklist_user ON revision_checklist(user_id);
             CREATE INDEX IF NOT EXISTS idx_activities_user ON learning_activities(user_id);
             CREATE INDEX IF NOT EXISTS idx_progress_user ON student_progress(user_id);
             """
         )
-        seed_demo_account(conn)
+        _migrate_schema(conn)
         conn.commit()
     finally:
         conn.close()
@@ -402,7 +273,7 @@ def log_activity(
 
 
 def sync_student_progress(conn: sqlite3.Connection, user_id: int) -> None:
-    """Recompute and synchronize student_progress per subject for the given user."""
+    """Recompute and synchronize real per-subject metrics in student_progress for user_id."""
     subject_rows = conn.execute(
         "SELECT id, name FROM subjects WHERE user_id = ? ORDER BY name ASC",
         (user_id,),
@@ -410,39 +281,41 @@ def sync_student_progress(conn: sqlite3.Connection, user_id: int) -> None:
 
     known_subjects: dict[str, Optional[int]] = {row["name"]: int(row["id"]) for row in subject_rows}
 
-    checklist_subjects = conn.execute(
-        "SELECT DISTINCT subject_name FROM revision_checklist WHERE user_id = ?",
-        (user_id,),
-    ).fetchall()
-    quiz_subjects = conn.execute(
-        "SELECT DISTINCT subject_name FROM quiz_results WHERE user_id = ?",
-        (user_id,),
-    ).fetchall()
-
-    for extra_row in list(checklist_subjects) + list(quiz_subjects):
-        sname = extra_row["subject_name"]
-        if sname not in known_subjects:
-            sid, canonical = get_or_create_subject(conn, user_id, sname)
-            known_subjects[canonical] = sid
+    for extra_table in ("uploaded_documents", "study_notes", "generated_questions", "quiz_results"):
+        extra_rows = conn.execute(
+            f"SELECT DISTINCT subject_name FROM {extra_table} WHERE user_id = ?",
+            (user_id,),
+        ).fetchall()
+        for extra_row in extra_rows:
+            sname = extra_row["subject_name"]
+            if sname not in known_subjects:
+                sid, canonical = get_or_create_subject(conn, user_id, sname)
+                known_subjects[canonical] = sid
 
     conn.execute("DELETE FROM student_progress WHERE user_id = ?", (user_id,))
 
     for subject_name, subject_id in known_subjects.items():
-        stats = conn.execute(
-            """
-            SELECT
-                COUNT(*) AS total_topics,
-                COALESCE(SUM(CASE WHEN is_completed = 1 THEN 1 ELSE 0 END), 0) AS completed_topics
-            FROM revision_checklist
-            WHERE user_id = ? AND LOWER(subject_name) = LOWER(?)
-            """,
-            (user_id, subject_name),
-        ).fetchone()
-
-        total_topics = int(stats["total_topics"] or 0)
-        completed_topics = int(stats["completed_topics"] or 0)
-        pending_topics = max(total_topics - completed_topics, 0)
-        progress_percent = round((completed_topics / total_topics) * 100, 1) if total_topics > 0 else 0.0
+        docs_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM uploaded_documents WHERE user_id = ? AND LOWER(subject_name) = LOWER(?)",
+                (user_id, subject_name),
+            ).fetchone()[0]
+            or 0
+        )
+        notes_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM study_notes WHERE user_id = ? AND LOWER(subject_name) = LOWER(?)",
+                (user_id, subject_name),
+            ).fetchone()[0]
+            or 0
+        )
+        q2m_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM generated_questions WHERE user_id = ? AND LOWER(subject_name) = LOWER(?)",
+                (user_id, subject_name),
+            ).fetchone()[0]
+            or 0
+        )
 
         quiz_stats = conn.execute(
             """
@@ -458,6 +331,14 @@ def sync_student_progress(conn: sqlite3.Connection, user_id: int) -> None:
         quizzes_taken = int(quiz_stats["quizzes_taken"] or 0)
         avg_quiz_score = round(float(quiz_stats["avg_quiz_score"] or 0.0), 1)
 
+        total_items = docs_count + notes_count + q2m_count + quizzes_taken
+        # Honest progress metric: average quiz score when quizzes exist; otherwise milestone readiness
+        if quizzes_taken > 0:
+            progress_percent = avg_quiz_score
+        else:
+            milestones = sum(1 for c in (docs_count, notes_count, q2m_count) if c > 0)
+            progress_percent = round((milestones / 4.0) * 100.0, 1) if milestones > 0 else 0.0
+
         conn.execute(
             """
             INSERT INTO student_progress (
@@ -471,9 +352,9 @@ def sync_student_progress(conn: sqlite3.Connection, user_id: int) -> None:
                 user_id,
                 subject_id,
                 subject_name,
-                total_topics,
-                completed_topics,
-                pending_topics,
+                total_items,
+                notes_count + quizzes_taken,
+                max(docs_count - notes_count, 0),
                 progress_percent,
                 quizzes_taken,
                 avg_quiz_score,

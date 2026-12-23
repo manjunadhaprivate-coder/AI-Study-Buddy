@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}AI Study Buddy &amp; Exam Helper — Study Smarter. Prepare Better. Achieve More.{% endblock %}
+{% block title %}AI Study Buddy — Study Smarter. Prepare Better. Achieve More.{% endblock %}
 {% block body_class %}landing-body{% endblock %}
 
 {% block content %}
@@ -15,20 +15,11 @@
             </span>
             <span class="brand-text">
                 <strong>AI Study Buddy</strong>
-                <small>Exam Helper • PS-02</small>
+                <small>Study Smarter. Prepare Better. Achieve More.</small>
             </span>
         </a>
 
         <nav class="header-actions">
-            <button type="button" class="btn btn-icon theme-toggle-btn" data-theme-toggle aria-label="Toggle light and dark theme" title="Toggle Light / Dark Mode">
-                <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <circle cx="12" cy="12" r="4"/>
-                    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
-                </svg>
-                <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
-                </svg>
-            </button>
             {% if current_user %}
                 <a href="{{ url_for('dashboard_page') }}" class="btn btn-primary">Open Dashboard</a>
             {% else %}
@@ -41,17 +32,18 @@
 
 <main>
     <section class="hero-section">
-        <div class="hero-glow"></div>
+        <div class="hero-accent-orb orb-green" aria-hidden="true"></div>
+        <div class="hero-accent-orb orb-yellow" aria-hidden="true"></div>
         <div class="container hero-grid">
             <div class="hero-copy">
                 <span class="pill-badge">
-                    <span class="pulse-dot"></span>
-                    PS-02 • AI &amp; Education Platform
+                    <span class="accent-dot"></span>
+                    Intelligent Academic Workspace
                 </span>
-                <h1>Study Smarter.<br><span class="gradient-text">Prepare Better.</span><br>Achieve More.</h1>
+                <h1>Study Smarter.<br><span class="accent-underline">Prepare Better.</span><br>Achieve More.</h1>
                 <p class="hero-subtitle">
-                    Your complete educational SaaS workspace to extract PDF lecture notes, generate structured exam summaries,
-                    practice B.Tech 2-mark questions, take randomized MCQs, track quick revision checklists, and evaluate answers with AI.
+                    Your focused educational workspace to upload lecture PDFs, generate structured summaries,
+                    practice exam-oriented 2-mark questions, take randomized MCQ quizzes, and track real learning performance.
                 </p>
                 <div class="hero-cta">
                     {% if current_user %}
@@ -63,52 +55,52 @@
                 </div>
                 <div class="hero-trust">
                     <div class="trust-item">
-                        <strong>8 Core Modules</strong>
-                        <span>+ Quick Revision Checklist</span>
+                        <strong>5 Core Modules</strong>
+                        <span>Focused exam preparation</span>
                     </div>
                     <div class="trust-item">
-                        <strong>Private SQLite Workspace</strong>
+                        <strong>Private Workspace</strong>
                         <span>Isolated per student account</span>
                     </div>
                     <div class="trust-item">
-                        <strong>{{ ai_status.label }}</strong>
-                        <span>Transparent AI &amp; Demo status</span>
+                        <strong>PyMuPDF Extraction</strong>
+                        <span>Fast, validated PDF parsing</span>
                     </div>
                 </div>
             </div>
 
-            <div class="hero-preview-card">
+            <div class="hero-preview-card glass-card">
                 <div class="preview-header">
                     <div class="preview-dots"><span></span><span></span><span></span></div>
-                    <span class="preview-title">Student Exam Prep Flow</span>
+                    <span class="preview-title">Your Study Workflow</span>
                 </div>
                 <div class="preview-steps">
                     <div class="preview-step">
-                        <span class="step-num">01</span>
+                        <span class="step-num step-green">01</span>
                         <div>
-                            <h4>Upload PDF or Paste Notes</h4>
-                            <p>PyMuPDF extraction with validation &amp; subject tagging</p>
+                            <h4>Student Dashboard</h4>
+                            <p>Personalized greeting, real study metrics, circular progress &amp; activity history</p>
                         </div>
                     </div>
                     <div class="preview-step">
-                        <span class="step-num">02</span>
+                        <span class="step-num step-yellow">02</span>
                         <div>
-                            <h4>AI Notes &amp; 2-Mark Q&amp;A</h4>
-                            <p>Unit-wise semester exam definitions &amp; bullet summaries</p>
+                            <h4>PDF Upload &amp; AI Summarizer</h4>
+                            <p>Validated PDF text extraction, pasted notes &amp; structured key-point summaries</p>
                         </div>
                     </div>
                     <div class="preview-step">
-                        <span class="step-num">03</span>
+                        <span class="step-num step-green">03</span>
                         <div>
-                            <h4>Randomized MCQs &amp; Checklist</h4>
-                            <p>Shuffled options, instant scoring &amp; saved topic progress</p>
+                            <h4>2-Mark Question Generator</h4>
+                            <p>Concise, exam-oriented short answers organized by subject and unit</p>
                         </div>
                     </div>
                     <div class="preview-step">
-                        <span class="step-num">04</span>
+                        <span class="step-num step-yellow">04</span>
                         <div>
-                            <h4>Voice Reader &amp; Answer Analyser</h4>
-                            <p>Listen aloud, dictate answers &amp; check indicative marks</p>
+                            <h4>Randomized MCQs &amp; Performance</h4>
+                            <p>Shuffled quizzes with step navigation, detailed review &amp; real score analytics</p>
                         </div>
                     </div>
                 </div>
@@ -119,51 +111,36 @@
     <section class="features-section">
         <div class="container">
             <div class="section-heading">
-                <span class="pill-badge">Complete Learning Toolkit</span>
-                <h2>Everything You Need for Exam Readiness</h2>
-                <p>Built cleanly for university and B.Tech semester exam preparation with strict per-user data privacy.</p>
+                <span class="pill-badge">Five Core Study Modules</span>
+                <h2>Built for Focused Exam Readiness</h2>
+                <p>Clean, distraction-free study tools designed for university students with private per-account records.</p>
             </div>
 
-            <div class="features-grid">
-                <article class="feature-card">
-                    <div class="feature-icon icon-purple">1</div>
+            <div class="features-grid five-col">
+                <article class="feature-card glass-card">
+                    <div class="feature-icon icon-green">1</div>
                     <h3>Student Dashboard</h3>
-                    <p>Time-aware personal greetings, subject counters, topic completion bars, and recent activity feed.</p>
+                    <p>Time-aware personal greetings, real module counters, circular progress ring, and recent study activity.</p>
                 </article>
-                <article class="feature-card">
-                    <div class="feature-icon icon-indigo">2</div>
-                    <h3>PDF &amp; Notes Extraction</h3>
-                    <p>Upload PDFs safely via PyMuPDF with size, type, corruption, and password-protection checks.</p>
+                <article class="feature-card glass-card">
+                    <div class="feature-icon icon-yellow">2</div>
+                    <h3>PDF &amp; AI Summarizer</h3>
+                    <p>Extract PDF text via PyMuPDF with OCR detection, paste notes manually, and generate clear structured summaries.</p>
                 </article>
-                <article class="feature-card">
-                    <div class="feature-icon icon-blue">3</div>
-                    <h3>AI Notes Summarizer</h3>
-                    <p>Transform dense lectures into organized headings, highlighted key concepts, and downloadable summaries.</p>
+                <article class="feature-card glass-card">
+                    <div class="feature-icon icon-green">3</div>
+                    <h3>2-Mark Questions</h3>
+                    <p>Turn lecture notes or syllabus topics into concise, accurate 2–4 sentence exam answers grouped by unit.</p>
                 </article>
-                <article class="feature-card">
-                    <div class="feature-icon icon-purple">4</div>
-                    <h3>2-Mark Question Generator</h3>
-                    <p>Generate exam-oriented short questions &amp; accurate answers organized subject-wise and unit-wise.</p>
+                <article class="feature-card glass-card">
+                    <div class="feature-icon icon-yellow">4</div>
+                    <h3>Randomized MCQs</h3>
+                    <p>Shuffled questions and 4-option order with Previous/Next navigation, instant grading, and explanations.</p>
                 </article>
-                <article class="feature-card">
-                    <div class="feature-icon icon-indigo">5</div>
-                    <h3>Randomized MCQ Quizzes</h3>
-                    <p>Shuffled questions and 4-option order, automated scoring, explanations, and SQLite score history.</p>
-                </article>
-                <article class="feature-card">
-                    <div class="feature-icon icon-blue">6</div>
-                    <h3>Voice Reader &amp; Dictation</h3>
-                    <p>Listen to notes with adjustable speed controls and dictate notes hands-free via Web Speech APIs.</p>
-                </article>
-                <article class="feature-card">
-                    <div class="feature-icon icon-purple">7</div>
-                    <h3>AI Answer Analyser</h3>
-                    <p>Get structured evaluation on relevance, concepts, missing points, clarity, and indicative marks.</p>
-                </article>
-                <article class="feature-card">
-                    <div class="feature-icon icon-indigo">8</div>
-                    <h3>Performance &amp; Checklist</h3>
-                    <p>Track unit-wise quick revision checklists and actual quiz analytics clearly separated from sample data.</p>
+                <article class="feature-card glass-card">
+                    <div class="feature-icon icon-green">5</div>
+                    <h3>Learning Performance</h3>
+                    <p>Track completed tests, average and highest scores, subject progress, and real database history.</p>
                 </article>
             </div>
         </div>
@@ -172,8 +149,8 @@
 
 <footer class="site-footer">
     <div class="container footer-inner">
-        <p><strong>AI Study Buddy &amp; Exam Helper</strong> • Study Smarter. Prepare Better. Achieve More.</p>
-        <p class="muted">PS-02 AI &amp; Education • Secure Student Workspace</p>
+        <p><strong>AI Study Buddy</strong> &bull; Study Smarter. Prepare Better. Achieve More.</p>
+        <p class="muted">Private Student Learning Workspace</p>
     </div>
 </footer>
 {% endblock %}

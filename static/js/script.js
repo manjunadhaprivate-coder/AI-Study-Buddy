@@ -1,31 +1,7 @@
-/* Shared frontend utilities for AI Study Buddy & Exam Helper */
+/* Shared frontend utilities for AI Study Buddy */
 
 (function () {
     "use strict";
-
-    function getTheme() {
-        return document.documentElement.getAttribute("data-theme") || "light";
-    }
-
-    function applyTheme(theme) {
-        var next = theme === "dark" ? "dark" : "light";
-        document.documentElement.setAttribute("data-theme", next);
-        try {
-            localStorage.setItem("ai_study_buddy_theme", next);
-        } catch (e) {}
-        document.querySelectorAll("[data-theme-toggle]").forEach(function (btn) {
-            btn.setAttribute("aria-pressed", next === "dark" ? "true" : "false");
-        });
-    }
-
-    function initThemeToggle() {
-        applyTheme(getTheme());
-        document.querySelectorAll("[data-theme-toggle]").forEach(function (btn) {
-            btn.addEventListener("click", function () {
-                applyTheme(getTheme() === "dark" ? "light" : "dark");
-            });
-        });
-    }
 
     function getCsrfToken() {
         var meta = document.querySelector('meta[name="csrf-token"]');
@@ -147,29 +123,29 @@
         var name = username || "Student";
         if (hour >= 5 && hour <= 11) {
             return {
-                text: "Good Morning, " + name + "! \u2600\uFE0F",
+                text: "Good Morning, " + name + "!",
                 period: "morning",
-                motivation: "A fresh morning session sets the tone for mastery. Let's make today's study goals count!",
+                motivation: "A focused morning session sets the pace for clarity. Let's make today's study count!",
             };
         }
         if (hour >= 12 && hour <= 16) {
             return {
-                text: "Good Afternoon, " + name + "! \uD83C\uDF24\uFE0F",
+                text: "Good Afternoon, " + name + "!",
                 period: "afternoon",
-                motivation: "Your next step towards success starts here. Let's make today's study session productive!",
+                motivation: "Your next step towards exam confidence starts here. Let's keep your momentum going!",
             };
         }
         if (hour >= 17 && hour <= 20) {
             return {
-                text: "Good Evening, " + name + "! \uD83C\uDF06",
+                text: "Good Evening, " + name + "!",
                 period: "evening",
-                motivation: "Great time for focused revision, 2-mark practice, and wrapping up key topics!",
+                motivation: "Ideal time to review summaries, practice 2-mark answers, and test your knowledge!",
             };
         }
         return {
-            text: "Good Night, " + name + "! \uD83C\uDF19",
+            text: "Good Night, " + name + "!",
             period: "night",
-            motivation: "Quiet late-hour prep builds real exam confidence. Keep it steady and focused!",
+            motivation: "Quiet revision builds lasting mastery. Stay steady and review at your own pace!",
         };
     }
 
@@ -229,17 +205,18 @@
         if (spinner) {
             spinner.classList.toggle("hidden", !isLoading);
         }
-        if (label && loadingLabel) {
-            if (isLoading) {
-                btn.dataset.origLabel = label.textContent;
+        if (label) {
+            if (isLoading && loadingLabel) {
+                if (!btn.dataset.origLabel) {
+                    btn.dataset.origLabel = label.textContent;
+                }
                 label.textContent = loadingLabel;
-            } else if (btn.dataset.origLabel) {
+            } else if (!isLoading && btn.dataset.origLabel) {
                 label.textContent = btn.dataset.origLabel;
+                delete btn.dataset.origLabel;
             }
         }
     }
-
-    document.addEventListener("DOMContentLoaded", initThemeToggle);
 
     window.StudyBuddyUtils = {
         apiFetch: apiFetch,
