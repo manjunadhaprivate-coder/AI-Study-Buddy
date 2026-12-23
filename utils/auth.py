@@ -1,3 +1,4 @@
+import hashlib
 import hmac
 import re
 import secrets
@@ -7,7 +8,7 @@ from typing import Callable, Optional, Tuple
 from flask import current_app, g, jsonify, redirect, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from database.db_init import get_connection
+from database.db_init import get_connection, is_serverless_env
 
 EMAIL_REGEX = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
@@ -22,6 +23,20 @@ def verify_password(password_hash: str, password: str) -> bool:
     if not password_hash or not password:
         return False
     return check_password_hash(password_hash, password)
+
+
+def make_demo_credential_digest(secret_key: str, email: str, password: str) -> str:
+    """Create a keyed HMAC digest for stateless serverless demo registration continuity."""
+    msg = f"{email.strip().lower()}:{password}".encode("utf-8")
+    return hmac.new(secret_key.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+
+
+def verify_demo_credential_digest(secret_key: str, email: str, password: str, expected_digest: str) -> bool:
+    """Verify a keyed HMAC credential digest without exposing password or hash."""
+    if not expected_digest:
+        return False
+    actual = make_demo_credential_digest(secret_key, email, password)
+    return hmac.compare_digest(actual, expected_digest)
 
 
 def validate_full_name(full_name: str) -> Tuple[bool, str]:
@@ -103,7 +118,7 @@ def csrf_protected(view_func: Callable) -> Callable:
 
 
 def load_current_user() -> Optional[dict]:
-    """Load the logged-in user from SQLite using session['user_id'], verifying existence."""
+    """Load the logged-in user from SQLite, with seamless serverless cold-start recovery."""
     if hasattr(g, "current_user"):
         return g.current_user
 
@@ -120,9 +135,29 @@ def load_current_user() -> Optional[dict]:
             (user_id,),
         ).fetchone()
         if not row:
+            # In ephemeral serverless environments (/tmp), rehydrate authenticated session user
+            # if this cold lambda instance hasn't seen this signed session's user row yet.
+            sess_name = session.get("user_name")
+            sess_email = session.get("user_email")
+            if (is_serverless_env() or current_app.config.get("SERVERLESS_MODE")) and sess_name and sess_email:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO users (id, full_name, email, password_hash)
+                    VALUES (?, ?, ?, '!serverless-rehydrated')
+                    """,
+                    (int(user_id), str(sess_name), str(sess_email).lower()),
+                )
+                conn.commit()
+                row = conn.execute(
+                    "SELECT id, full_name, email, created_at, last_login_at FROM users WHERE id = ?",
+                    (user_id,),
+                ).fetchone()
+
+        if not row:
             session.clear()
             g.current_user = None
             return None
+
         g.current_user = dict(row)
         return g.current_user
     finally:
@@ -144,8 +179,9 @@ def login_required(view_func: Callable) -> Callable:
     return wrapped
 
 
-def login_user_session(user: dict) -> None:
+def login_user_session(user: dict, preserve_demo_reg: Optional[dict] = None) -> None:
     """Establish a clean authenticated Flask session for the user."""
+    reg_ticket = preserve_demo_reg if preserve_demo_reg is not None else session.get("demo_reg_ticket")
     session.clear()
     session.permanent = True
     session["user_id"] = int(user["id"])
@@ -153,9 +189,14 @@ def login_user_session(user: dict) -> None:
     session["user_email"] = str(user["email"])
     session["show_welcome_popup"] = True
     session["csrf_token"] = secrets.token_urlsafe(32)
+    if reg_ticket:
+        session["demo_reg_ticket"] = reg_ticket
 
 
 def logout_user_session() -> None:
-    """Clear the authenticated user's session cleanly."""
+    """Clear the authenticated user's session while preserving serverless reg continuity."""
+    reg_ticket = session.get("demo_reg_ticket")
     session.clear()
     session["csrf_token"] = secrets.token_urlsafe(32)
+    if reg_ticket:
+        session["demo_reg_ticket"] = reg_ticket

@@ -1,9 +1,10 @@
+import hashlib
 import json
 import os
 import uuid
 from datetime import timedelta
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from dotenv import load_dotenv
 from flask import (
@@ -19,9 +20,14 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from database.db_init import (
     BASE_DIR,
+    DEMO_USER_EMAIL,
+    DEMO_USER_PASSWORD,
     get_connection,
+    get_db_path,
+    get_default_upload_folder,
     get_or_create_subject,
     init_db,
+    is_serverless_env,
     log_activity,
     normalize_subject_name,
     sync_student_progress,
@@ -47,13 +53,56 @@ from utils.auth import (
     login_required,
     login_user_session,
     logout_user_session,
+    make_demo_credential_digest,
     validate_email,
     validate_full_name,
     validate_password_strength,
+    verify_demo_credential_digest,
     verify_password,
 )
 
-load_dotenv(BASE_DIR / ".env")
+if not os.getenv("VERCEL"):
+    load_dotenv(BASE_DIR / ".env")
+
+
+def _resolve_secret_key() -> str:
+    """Resolve Flask secret key from env or derive a stable demo fallback for stateless serverless."""
+    configured = (os.getenv("FLASK_SECRET_KEY") or "").strip()
+    if configured:
+        return configured
+    seed = f"ai-study-buddy-ps02:{os.getenv('VERCEL_PROJECT_ID', 'free-demo')}"
+    return hashlib.sha256(seed.encode("utf-8")).hexdigest()
+
+
+def _resolve_cookie_secure(test_config: Optional[Dict[str, Any]]) -> bool:
+    """Use Secure cookies automatically on HTTPS Vercel previews/prod, False locally."""
+    if test_config and "SESSION_COOKIE_SECURE" in test_config:
+        return bool(test_config["SESSION_COOKIE_SECURE"])
+    raw = (os.getenv("SESSION_COOKIE_SECURE") or "").strip().lower()
+    if raw in ("true", "1", "yes"):
+        return True
+    if raw in ("false", "0", "no"):
+        return False
+    return os.getenv("VERCEL_ENV") in ("production", "preview")
+
+
+def _get_request_payload(allow_form: bool = False) -> Tuple[Optional[Dict[str, Any]], Optional[Any]]:
+    """Parse JSON object payload safely (or form data if allowed), rejecting malformed non-dict JSON."""
+    if request.is_json:
+        parsed = request.get_json(silent=True)
+        if parsed is None:
+            return {}, None
+        if not isinstance(parsed, dict):
+            return None, (jsonify({"error": "Invalid JSON request body. Expected a JSON object."}), 400)
+        return parsed, None
+    if allow_form:
+        return dict(request.form), None
+    parsed = request.get_json(silent=True)
+    if parsed is None:
+        return {}, None
+    if not isinstance(parsed, dict):
+        return None, (jsonify({"error": "Invalid JSON request body. Expected a JSON object."}), 400)
+    return parsed, None
 
 
 def _resolve_source_text(
@@ -61,10 +110,12 @@ def _resolve_source_text(
     user_id: int,
     document_id: Optional[Any],
     raw_text: Optional[str],
+    serverless_mode: bool = False,
 ) -> tuple[str, Optional[int], Optional[str]]:
     """Resolve study text from either a user-owned document or directly pasted text."""
     doc_id_int: Optional[int] = None
     doc_subject: Optional[str] = None
+    cleaned = (raw_text or "").strip()
 
     if document_id not in (None, "", 0, "0"):
         try:
@@ -77,12 +128,15 @@ def _resolve_source_text(
             (doc_id_int, user_id),
         ).fetchone()
         if not doc:
+            # On ephemeral serverless instances (/tmp), if browser already provided source_text,
+            # allow processing to proceed seamlessly while blocking empty cross-user ID probes.
+            if serverless_mode and len(cleaned) >= 15:
+                return cleaned, None, None
             raise LookupError("Selected document was not found for your account.")
         doc_subject = doc["subject_name"]
-        if not (raw_text or "").strip():
+        if not cleaned:
             return str(doc["extracted_text"]), doc_id_int, doc_subject
 
-    cleaned = (raw_text or "").strip()
     if len(cleaned) < 15:
         raise ValueError("Please provide at least 15 characters of study notes, syllabus topics, or select an uploaded document.")
     return cleaned, doc_id_int, doc_subject
@@ -147,26 +201,33 @@ def _build_checklist_payload(conn, user_id: int) -> Dict[str, Any]:
 
 
 def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
-    """Create and configure the Flask application."""
+    """Create and configure the Flask application for both local and Vercel serverless execution."""
     app = Flask(
         __name__,
         template_folder=str(BASE_DIR / "templates"),
         static_folder=str(BASE_DIR / "static"),
     )
 
-    secret_key = os.getenv("FLASK_SECRET_KEY") or os.urandom(32).hex()
-    lifetime_minutes = int(os.getenv("SESSION_LIFETIME_MINUTES", "120"))
+    serverless = is_serverless_env()
+    try:
+        lifetime_minutes = int(os.getenv("SESSION_LIFETIME_MINUTES", "120"))
+    except ValueError:
+        lifetime_minutes = 120
+
     max_bytes = get_max_upload_bytes()
+    db_path = get_db_path()
+    upload_folder = get_default_upload_folder()
 
     app.config.update(
-        SECRET_KEY=secret_key,
-        DATABASE_PATH=os.getenv("DATABASE_PATH", str(BASE_DIR / "database" / "database.db")),
-        UPLOAD_FOLDER=os.getenv("UPLOAD_FOLDER", str(BASE_DIR / "uploads")),
+        SECRET_KEY=_resolve_secret_key(),
+        DATABASE_PATH=db_path,
+        UPLOAD_FOLDER=upload_folder,
         MAX_CONTENT_LENGTH=max_bytes,
         PERMANENT_SESSION_LIFETIME=timedelta(minutes=lifetime_minutes),
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
-        SESSION_COOKIE_SECURE=os.getenv("SESSION_COOKIE_SECURE", "False").lower() == "true",
+        SESSION_COOKIE_SECURE=_resolve_cookie_secure(test_config),
+        SERVERLESS_MODE=serverless,
     )
 
     if test_config:
@@ -175,6 +236,13 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
     init_db(app.config["DATABASE_PATH"])
 
+    @app.before_request
+    def ensure_runtime_storage():
+        """Ensure ephemeral /tmp SQLite DB and upload folder stay initialized if recycled."""
+        if not os.path.exists(app.config["DATABASE_PATH"]):
+            init_db(app.config["DATABASE_PATH"])
+        os.makedirs(app.config["UPLOAD_FOLDER"], exist_ok=True)
+
     @app.context_processor
     def inject_template_context():
         return {
@@ -182,6 +250,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
             "current_user": load_current_user(),
             "ai_status": get_ai_status(),
             "max_upload_mb": round(app.config["MAX_CONTENT_LENGTH"] / (1024 * 1024), 1),
+            "is_serverless": bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
+            "demo_account_enabled": os.getenv("SEED_DEMO_USER", "true").strip().lower() != "false",
+            "demo_email": DEMO_USER_EMAIL,
+            "demo_password": DEMO_USER_PASSWORD,
         }
 
     @app.errorhandler(RequestEntityTooLarge)
@@ -202,8 +274,12 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         return "Internal Server Error", 500
 
     # =========================================================================
-    # Page Routes
+    # Healthcheck & Page Routes
     # =========================================================================
+
+    @app.route("/api/health", methods=["GET"])
+    def api_health():
+        return jsonify({"status": "ok", "ai_status": get_ai_status()})
 
     @app.route("/")
     def landing_page():
@@ -248,8 +324,9 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @app.route("/api/auth/register", methods=["POST"])
     @csrf_protected
     def api_register():
-        data = request.get_json(silent=True) if request.is_json else request.form
-        data = data or {}
+        data, err_resp = _get_request_payload(allow_form=True)
+        if err_resp:
+            return err_resp
 
         ok_name, name_or_err = validate_full_name(data.get("full_name", ""))
         if not ok_name:
@@ -293,6 +370,16 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 "General",
             )
             conn.commit()
+
+            # Store signed registration continuity digest in HttpOnly session for serverless cold starts
+            if app.config.get("SERVERLESS_MODE") or is_serverless_env():
+                session["demo_reg_ticket"] = {
+                    "id": new_user_id,
+                    "full_name": name_or_err,
+                    "email": email_or_err,
+                    "digest": make_demo_credential_digest(app.config["SECRET_KEY"], email_or_err, password),
+                }
+
             return (
                 jsonify(
                     {
@@ -308,8 +395,9 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @app.route("/api/auth/login", methods=["POST"])
     @csrf_protected
     def api_login():
-        data = request.get_json(silent=True) if request.is_json else request.form
-        data = data or {}
+        data, err_resp = _get_request_payload(allow_form=True)
+        if err_resp:
+            return err_resp
 
         ok_email, email_or_err = validate_email(data.get("email", ""))
         if not ok_email:
@@ -325,6 +413,26 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 "SELECT id, full_name, email, password_hash FROM users WHERE LOWER(email) = LOWER(?)",
                 (email_or_err,),
             ).fetchone()
+
+            if not user_row and (app.config.get("SERVERLESS_MODE") or is_serverless_env()):
+                ticket = session.get("demo_reg_ticket")
+                if (
+                    isinstance(ticket, dict)
+                    and ticket.get("email", "").lower() == email_or_err
+                    and verify_demo_credential_digest(
+                        app.config["SECRET_KEY"], email_or_err, password, ticket.get("digest", "")
+                    )
+                ):
+                    pw_hash = hash_password(password)
+                    conn.execute(
+                        "INSERT OR IGNORE INTO users (id, full_name, email, password_hash) VALUES (?, ?, ?, ?)",
+                        (int(ticket["id"]), ticket["full_name"], email_or_err, pw_hash),
+                    )
+                    conn.commit()
+                    user_row = conn.execute(
+                        "SELECT id, full_name, email, password_hash FROM users WHERE LOWER(email) = LOWER(?)",
+                        (email_or_err,),
+                    ).fetchone()
 
             if not user_row or not verify_password(user_row["password_hash"], password):
                 return jsonify({"error": "Invalid email address or password."}), 401
@@ -525,6 +633,7 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
                 uploaded_file,
                 app.config["UPLOAD_FOLDER"],
                 user_id,
+                max_bytes=app.config["MAX_CONTENT_LENGTH"],
             )
         except PDFProcessingError as exc:
             return jsonify({"error": str(exc)}), 400
@@ -588,7 +697,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @csrf_protected
     def api_paste_notes():
         user_id = int(load_current_user()["id"])
-        data = request.get_json(silent=True) or {}
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
         title = " ".join((data.get("title") or "").strip().split())[:100] or "Pasted Lecture Notes"
         subject_input = data.get("subject_name", "General")
         content = (data.get("content") or "").strip()
@@ -681,7 +793,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @csrf_protected
     def api_summarize_notes():
         user_id = int(load_current_user()["id"])
-        data = request.get_json(silent=True) or {}
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
         title = (data.get("title") or "").strip()
         subject_input = data.get("subject_name", "")
 
@@ -689,7 +804,11 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         try:
             try:
                 source_text, doc_id, doc_subject = _resolve_source_text(
-                    conn, user_id, data.get("document_id"), data.get("source_text")
+                    conn,
+                    user_id,
+                    data.get("document_id"),
+                    data.get("source_text"),
+                    serverless_mode=bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
                 )
             except LookupError as exc:
                 return jsonify({"error": str(exc)}), 404
@@ -799,7 +918,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @csrf_protected
     def api_generate_two_mark():
         user_id = int(load_current_user()["id"])
-        data = request.get_json(silent=True) or {}
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
         subject_input = data.get("subject_name", "")
         unit_name = " ".join((data.get("unit_name") or "Unit 1").strip().split())[:60] or "Unit 1"
         try:
@@ -811,7 +933,11 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         try:
             try:
                 source_text, doc_id, doc_subject = _resolve_source_text(
-                    conn, user_id, data.get("document_id"), data.get("source_text")
+                    conn,
+                    user_id,
+                    data.get("document_id"),
+                    data.get("source_text"),
+                    serverless_mode=bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
                 )
             except LookupError as exc:
                 return jsonify({"error": str(exc)}), 404
@@ -909,7 +1035,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @csrf_protected
     def api_generate_mcq():
         user_id = int(load_current_user()["id"])
-        data = request.get_json(silent=True) or {}
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
         subject_input = data.get("subject_name", "")
         try:
             count = int(data.get("count", 5))
@@ -920,7 +1049,11 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         try:
             try:
                 source_text, _doc_id, doc_subject = _resolve_source_text(
-                    conn, user_id, data.get("document_id"), data.get("source_text")
+                    conn,
+                    user_id,
+                    data.get("document_id"),
+                    data.get("source_text"),
+                    serverless_mode=bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
                 )
             except LookupError as exc:
                 return jsonify({"error": str(exc)}), 404
@@ -986,7 +1119,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @csrf_protected
     def api_submit_mcq():
         user_id = int(load_current_user()["id"])
-        data = request.get_json(silent=True) or {}
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
         quiz_session_id = (data.get("quiz_session_id") or "").strip()
         user_answers = data.get("answers") or {}
 
@@ -1134,7 +1270,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @csrf_protected
     def api_generate_checklist():
         user_id = int(load_current_user()["id"])
-        data = request.get_json(silent=True) or {}
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
         subject_input = data.get("subject_name", "")
         source_type = data.get("source_type") or ("pdf" if data.get("document_id") else "manual")
 
@@ -1142,7 +1281,11 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         try:
             try:
                 source_text, _doc_id, doc_subject = _resolve_source_text(
-                    conn, user_id, data.get("document_id"), data.get("source_text")
+                    conn,
+                    user_id,
+                    data.get("document_id"),
+                    data.get("source_text"),
+                    serverless_mode=bool(app.config.get("SERVERLESS_MODE") or is_serverless_env()),
                 )
             except LookupError as exc:
                 return jsonify({"error": str(exc)}), 404
@@ -1215,7 +1358,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @csrf_protected
     def api_add_checklist_item():
         user_id = int(load_current_user()["id"])
-        data = request.get_json(silent=True) or {}
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
         topic_title = " ".join((data.get("topic_title") or "").strip().split())[:150]
         unit_name = " ".join((data.get("unit_name") or "Unit 1").strip().split())[:60] or "Unit 1"
         subject_input = data.get("subject_name", "General")
@@ -1247,7 +1393,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @csrf_protected
     def api_toggle_checklist_item(item_id: int):
         user_id = int(load_current_user()["id"])
-        data = request.get_json(silent=True) or {}
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
         if "is_completed" not in data:
             return jsonify({"error": "is_completed boolean is required."}), 400
 
@@ -1308,7 +1457,10 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
     @csrf_protected
     def api_analyse_answer():
         user_id = int(load_current_user()["id"])
-        data = request.get_json(silent=True) or {}
+        data, err_resp = _get_request_payload()
+        if err_resp:
+            return err_resp
+
         question_text = (data.get("question_text") or "").strip()
         student_answer = (data.get("student_answer") or "").strip()
         reference_notes = (data.get("reference_notes") or "").strip()
@@ -1324,12 +1476,20 @@ def create_app(test_config: Optional[Dict[str, Any]] = None) -> Flask:
         if len(student_answer) < 10:
             return jsonify({"error": "Please paste your answer (at least 10 characters) for analysis."}), 400
 
+        raw_doc_id = data.get("document_id")
+        doc_id_int: Optional[int] = None
+        if raw_doc_id not in (None, "", 0, "0"):
+            try:
+                doc_id_int = int(raw_doc_id)
+            except (TypeError, ValueError):
+                return jsonify({"error": "Invalid document ID provided."}), 400
+
         conn = get_connection(app.config["DATABASE_PATH"])
         try:
-            if data.get("document_id") and not reference_notes:
+            if doc_id_int is not None and not reference_notes:
                 doc = conn.execute(
                     "SELECT extracted_text, subject_name FROM uploaded_documents WHERE id = ? AND user_id = ?",
-                    (data.get("document_id"), user_id),
+                    (doc_id_int, user_id),
                 ).fetchone()
                 if doc:
                     reference_notes = doc["extracted_text"]

@@ -119,20 +119,13 @@
         // Login Form
         var loginForm = document.getElementById("loginForm");
         if (loginForm) {
-            loginForm.addEventListener("submit", async function (e) {
-                e.preventDefault();
+            async function submitLoginCredentials(email, password, btn, loadingText) {
                 hideAuthAlert();
-
-                var email = document.getElementById("email").value.trim();
-                var password = document.getElementById("password").value;
-                var btn = document.getElementById("loginBtn");
-
                 if (!email || !password) {
                     showAuthAlert("Please enter both your email address and password.", "error");
                     return;
                 }
-
-                utils.setButtonLoading(btn, true, "Signing In...");
+                utils.setButtonLoading(btn, true, loadingText || "Signing In...");
                 try {
                     var data = await utils.apiFetch("/api/auth/login", {
                         method: "POST",
@@ -144,7 +137,26 @@
                     showAuthAlert(err.message, "error");
                     utils.setButtonLoading(btn, false);
                 }
+            }
+
+            loginForm.addEventListener("submit", function (e) {
+                e.preventDefault();
+                var email = document.getElementById("email").value.trim();
+                var password = document.getElementById("password").value;
+                var btn = document.getElementById("loginBtn");
+                submitLoginCredentials(email, password, btn, "Signing In...");
             });
+
+            var demoBtn = document.getElementById("demoLoginBtn");
+            if (demoBtn) {
+                demoBtn.addEventListener("click", function () {
+                    var demoEmail = demoBtn.getAttribute("data-demo-email") || "";
+                    var demoPassword = demoBtn.getAttribute("data-demo-password") || "";
+                    document.getElementById("email").value = demoEmail;
+                    document.getElementById("password").value = demoPassword;
+                    submitLoginCredentials(demoEmail, demoPassword, demoBtn, "Opening Demo...");
+                });
+            }
         }
     });
 })();

@@ -21,9 +21,10 @@ database/__pycache__/
 uploads/*
 !uploads/.gitkeep
 
-# IDE / OS
+# IDE / OS / Vercel local
 .vscode/
 .idea/
+.vercel/
 Thumbs.db
 .DS_Store
 

@@ -573,3 +573,114 @@ def test_ai_provider_live_and_fallback_never_exposes_key(tmp_path, monkeypatch):
     assert "DEMO MODE" in fb_json["note"]["provider_label"]
     assert "DEMO MODE" in (fb_json["notice"] or "")
 
+
+def test_vercel_entrypoint_and_serverless_temp_storage(tmp_path, monkeypatch):
+    import importlib
+    import tempfile
+
+    monkeypatch.setenv("VERCEL", "1")
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    monkeypatch.delenv("FLASK_SECRET_KEY", raising=False)
+    monkeypatch.delenv("DATABASE_PATH", raising=False)
+    monkeypatch.delenv("UPLOAD_FOLDER", raising=False)
+    monkeypatch.delenv("SESSION_COOKIE_SECURE", raising=False)
+    monkeypatch.delenv("MAX_UPLOAD_MB", raising=False)
+    monkeypatch.setenv("AI_PROVIDER", "demo")
+
+    import app as app_module
+    import api.index as vercel_entry
+
+    importlib.reload(app_module)
+    importlib.reload(vercel_entry)
+    v_app = vercel_entry.app
+
+    temp_root = str(Path(tempfile.gettempdir()) / "ai_study_buddy")
+    assert v_app.config["DATABASE_PATH"].startswith(temp_root)
+    assert v_app.config["UPLOAD_FOLDER"].startswith(temp_root)
+    assert v_app.config["MAX_CONTENT_LENGTH"] == 4 * 1024 * 1024
+    assert v_app.config["SESSION_COOKIE_SECURE"] is True
+
+    # Reset cookie secure to False on test client so HTTP test_client sends cookies over localhost
+    v_app.config["SESSION_COOKIE_SECURE"] = False
+    client = v_app.test_client()
+
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.get_json()["ai_status"]["serverless"] is True
+
+    # Seeded demo user works immediately
+    login_csrf = _extract_csrf(client.get("/login").get_data(as_text=True))
+    demo_login = client.post(
+        "/api/auth/login",
+        json={"email": "demo@aistudybuddy.edu", "password": "DemoPass123"},
+        headers={"X-CSRFToken": login_csrf},
+    )
+    assert demo_login.status_code == 200
+    dash = client.get("/dashboard")
+    assert dash.status_code == 200
+
+    # Simulate ephemeral /tmp wipe between serverless cold starts: user session should recover seamlessly
+    db_file = Path(v_app.config["DATABASE_PATH"])
+    if db_file.exists():
+        db_file.unlink()
+    recovered_dash = client.get("/dashboard")
+    assert recovered_dash.status_code == 200
+
+    # Verify registration + login continuity even across /tmp reset
+    client2 = v_app.test_client()
+    reg_csrf = _extract_csrf(client2.get("/register").get_data(as_text=True))
+    reg = client2.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Vercel Tester",
+            "email": "vercel_tester@example.com",
+            "password": "Password123",
+            "confirm_password": "Password123",
+        },
+        headers={"X-CSRFToken": reg_csrf},
+    )
+    assert reg.status_code == 201
+    if db_file.exists():
+        db_file.unlink()
+    login2_csrf = _extract_csrf(client2.get("/login").get_data(as_text=True))
+    # Wrong password still rejected even with continuity ticket
+    bad_pw = client2.post(
+        "/api/auth/login",
+        json={"email": "vercel_tester@example.com", "password": "WrongPassword1"},
+        headers={"X-CSRFToken": login2_csrf},
+    )
+    assert bad_pw.status_code == 401
+    # Correct password succeeds seamlessly after /tmp reset
+    ok_pw = client2.post(
+        "/api/auth/login",
+        json={"email": "vercel_tester@example.com", "password": "Password123"},
+        headers={"X-CSRFToken": login2_csrf},
+    )
+    assert ok_pw.status_code == 200
+
+
+def test_malformed_json_and_invalid_document_id_handled_cleanly(client):
+    csrf, _ = _register_and_login(client, "Edge Tester", "edge@example.com")
+
+    # Non-dict JSON payloads must return 400 rather than 500
+    arr_resp = client.post(
+        "/api/notes/summarize",
+        data='["not", "an", "object"]',
+        content_type="application/json",
+        headers={"X-CSRFToken": csrf},
+    )
+    assert arr_resp.status_code == 400
+
+    # Invalid document_id in Answer Analyser must return 400 rather than 500
+    bad_doc_resp = client.post(
+        "/api/answer-analyser/evaluate",
+        json={
+            "question_text": "What is Normalization?",
+            "student_answer": "Normalization removes redundancy across relational tables.",
+            "document_id": ["invalid"],
+        },
+        headers={"X-CSRFToken": csrf},
+    )
+    assert bad_doc_resp.status_code == 400
+
+

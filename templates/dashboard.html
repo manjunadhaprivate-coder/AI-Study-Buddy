@@ -11,6 +11,8 @@
     data-show-welcome="{{ 'true' if show_welcome_popup else 'false' }}"
     data-ai-mode="{{ ai_status.mode }}"
     data-ai-label="{{ ai_status.label }}"
+    data-max-upload-mb="{{ max_upload_mb }}"
+    data-serverless="{{ 'true' if is_serverless else 'false' }}"
 >
     <!-- Mobile Sidebar Overlay -->
     <div id="sidebarOverlay" class="sidebar-overlay hidden"></div>
@@ -40,6 +42,9 @@
             <div>
                 <strong>{{ ai_status.label }}</strong>
                 <small>{{ 'Connected via env key' if ai_status.mode == 'ai' else 'Add API key in .env for Live AI' }}</small>
+                {% if is_serverless %}
+                <small class="serverless-note">Serverless Temp Storage (/tmp)</small>
+                {% endif %}
             </div>
         </div>
 
@@ -439,7 +444,7 @@
                             </div>
                             <div class="form-group">
                                 <label for="twoMarkSubjectInput">Subject</label>
-                                <input type="text" id="twoMarkSubjectInput" placeholder="e.g., Java Programming" required>
+                                <input type="text" id="twoMarkSubjectInput" placeholder="e.g., Java Programming">
                             </div>
                             <div class="form-group">
                                 <label for="twoMarkUnitInput">Unit / Module</label>
@@ -610,7 +615,7 @@
                                 </div>
                                 <div class="form-group">
                                     <label for="checklistSubjectInput">Subject Name</label>
-                                    <input type="text" id="checklistSubjectInput" placeholder="e.g., Java Programming" required>
+                                    <input type="text" id="checklistSubjectInput" placeholder="e.g., Java Programming">
                                 </div>
                             </div>
                             <div class="form-group">

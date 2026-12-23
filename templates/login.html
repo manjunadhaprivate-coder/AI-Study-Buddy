@@ -73,6 +73,28 @@
             <div class="auth-footer">
                 <p>New to AI Study Buddy? <a href="{{ url_for('register_page') }}">Create an account</a></p>
             </div>
+
+            {% if demo_account_enabled %}
+            <div class="demo-login-box">
+                <div class="demo-login-header">
+                    <span class="pill-badge">Free Demo Access</span>
+                    <small class="muted">Instant preview with starter study materials</small>
+                </div>
+                <p class="demo-creds muted">
+                    Email: <code>{{ demo_email }}</code> &bull; Password: <code>{{ demo_password }}</code>
+                </p>
+                <button
+                    type="button"
+                    id="demoLoginBtn"
+                    class="btn btn-outline btn-block btn-sm"
+                    data-demo-email="{{ demo_email }}"
+                    data-demo-password="{{ demo_password }}"
+                >
+                    <span class="btn-label">Try Demo Student Account</span>
+                    <span class="spinner hidden" aria-hidden="true"></span>
+                </button>
+            </div>
+            {% endif %}
         </div>
     </main>
 </div>

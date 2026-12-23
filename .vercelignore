@@ -1,0 +1,22 @@
+# Local virtual environments & Python caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local secrets & local databases / uploaded user files
+.env
+*.env.local
+database/*.db
+database/*.db-journal
+uploads/*
+!uploads/.gitkeep
+
+# Tests & IDE metadata (not needed in production serverless bundle)
+tests/
+requirements-dev.txt
+.vscode/
+.idea/
+.git/

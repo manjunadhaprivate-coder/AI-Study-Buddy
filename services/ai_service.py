@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import requests
 
+from database.db_init import is_serverless_env
+
 STOP_WORDS = {
     "the", "and", "for", "with", "that", "this", "from", "are", "was", "were", "will",
     "have", "has", "had", "not", "but", "can", "into", "their", "they", "them", "these",
@@ -76,6 +78,7 @@ def get_ai_status() -> Dict[str, Any]:
         "label": cfg["label"],
         "configured": cfg["mode"] == "ai",
         "model": cfg.get("model", "demo-heuristic"),
+        "serverless": is_serverless_env(),
     }
 
 
@@ -561,7 +564,10 @@ def generate_mcqs(
         topic_label = candidates[idx][1] if idx < len(candidates) else term
         q_text = f"Which concept from {subject_name} is directly associated with '{topic_label}' in the provided study material?"
         correct = topic_label
-        opts = [correct] + [d if d != correct else f"External {d}" for d in chosen_distractors]
+        filtered_distractors = [d for d in chosen_distractors if d.lower() != correct.lower()]
+        while len(filtered_distractors) < 3:
+            filtered_distractors.append(f"Unrelated Concept {len(filtered_distractors) + 1}")
+        opts = [correct] + filtered_distractors[:3]
         explanation = matching_sent or f"'{topic_label}' is explicitly covered in your uploaded/pasted {subject_name} material."
         demo_items.append(
             {

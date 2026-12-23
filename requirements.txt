@@ -1,6 +1,5 @@
 Flask>=3.0.0,<4.0.0
 Werkzeug>=3.0.0,<4.0.0
-PyMuPDF>=1.24.0
+pymupdf-lite>=2.0.0,<3.0.0
 python-dotenv>=1.0.0
 requests>=2.31.0
-pytest>=8.0.0

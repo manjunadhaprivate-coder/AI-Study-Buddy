@@ -7,7 +7,10 @@
 
     var state = {
         username: "",
+        maxUploadMb: 10,
+        isServerless: false,
         materials: [],
+        materialTextCache: {},
         notes: [],
         twoMarkQuestions: [],
         latestSummary: null,
@@ -97,6 +100,8 @@
         var appEl = document.getElementById("dashboardApp");
         if (!appEl) return;
         state.username = appEl.getAttribute("data-username") || "Student";
+        state.maxUploadMb = parseFloat(appEl.getAttribute("data-max-upload-mb") || "10") || 10;
+        state.isServerless = appEl.getAttribute("data-serverless") === "true";
         var showWelcome = appEl.getAttribute("data-show-welcome") === "true";
 
         var greeting = utils.getLocalTimeGreeting(state.username);
@@ -222,6 +227,9 @@
         var card = document.getElementById("extractedViewerCard");
         if (!card || !material) return;
         state.lastExtractedText = material.extracted_text || "";
+        if (material.id) {
+            state.materialTextCache[String(material.id)] = material;
+        }
         document.getElementById("extractedViewerTitle").textContent = material.original_filename;
         document.getElementById("extractedViewerMeta").textContent =
             material.subject_name + " • " + material.page_count + " page(s) • " + (material.extracted_text || "").length + " chars";
@@ -230,6 +238,41 @@
 
         card.dataset.activeDocId = String(material.id || "");
         card.dataset.activeSubject = material.subject_name || "General";
+    }
+
+    function initMaterialSelectorsSync() {
+        var selectorMappings = [
+            { selectId: "summaryDocSelect", subjectId: "summarySubjectInput", textId: "summarySourceText" },
+            { selectId: "twoMarkDocSelect", subjectId: "twoMarkSubjectInput", textId: "twoMarkSourceText" },
+            { selectId: "mcqDocSelect", subjectId: "mcqSubjectInput", textId: "mcqSourceText" },
+            { selectId: "checklistDocSelect", subjectId: "checklistSubjectInput", textId: "checklistSourceText" },
+            { selectId: "analyserDocSelect", subjectId: "analyserSubjectInput", textId: null },
+        ];
+
+        selectorMappings.forEach(function (cfg) {
+            var selectEl = document.getElementById(cfg.selectId);
+            if (!selectEl) return;
+            selectEl.addEventListener("change", async function () {
+                var docId = selectEl.value;
+                if (!docId) return;
+                try {
+                    var mat = state.materialTextCache[docId];
+                    if (!mat) {
+                        var res = await utils.apiFetch("/api/materials/" + docId);
+                        mat = res.material;
+                        state.materialTextCache[docId] = mat;
+                    }
+                    if (mat) {
+                        var subjEl = cfg.subjectId ? document.getElementById(cfg.subjectId) : null;
+                        if (subjEl && mat.subject_name) subjEl.value = mat.subject_name;
+                        var textEl = cfg.textId ? document.getElementById(cfg.textId) : null;
+                        if (textEl && mat.extracted_text) textEl.value = mat.extracted_text;
+                    }
+                } catch (err) {
+                    utils.showToast("Could not load selected material: " + err.message, "error");
+                }
+            });
+        });
     }
 
     async function loadMaterials() {
@@ -279,8 +322,16 @@
 
             listEl.querySelectorAll(".delete-material-btn").forEach(function (btn) {
                 btn.addEventListener("click", async function () {
+                    var delId = btn.getAttribute("data-id");
                     try {
-                        await utils.apiFetch("/api/materials/" + btn.getAttribute("data-id"), { method: "DELETE" });
+                        await utils.apiFetch("/api/materials/" + delId, { method: "DELETE" });
+                        delete state.materialTextCache[String(delId)];
+                        var viewerCard = document.getElementById("extractedViewerCard");
+                        if (viewerCard && viewerCard.dataset.activeDocId === String(delId)) {
+                            viewerCard.classList.add("hidden");
+                            viewerCard.dataset.activeDocId = "";
+                            state.lastExtractedText = "";
+                        }
                         utils.showToast("Material deleted.", "info");
                         loadMaterials();
                         loadDashboardOverview();
@@ -295,6 +346,35 @@
     }
 
     function initMaterialsModule() {
+        initMaterialSelectorsSync();
+        var dropZone = document.getElementById("pdfDropZone");
+        var fileInput = document.getElementById("pdfFileInput");
+        if (dropZone && fileInput) {
+            ["dragenter", "dragover"].forEach(function (evtName) {
+                dropZone.addEventListener(evtName, function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.add("dragover");
+                });
+            });
+            ["dragleave", "drop"].forEach(function (evtName) {
+                dropZone.addEventListener(evtName, function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    dropZone.classList.remove("dragover");
+                });
+            });
+            dropZone.addEventListener("drop", function (e) {
+                if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                    try {
+                        var dt = new DataTransfer();
+                        dt.items.add(e.dataTransfer.files[0]);
+                        fileInput.files = dt.files;
+                    } catch (err) {}
+                }
+            });
+        }
+
         var pdfForm = document.getElementById("pdfUploadForm");
         if (pdfForm) {
             pdfForm.addEventListener("submit", async function (e) {
@@ -308,9 +388,14 @@
                     setAlert("pdfUploadError", "Please choose a PDF file to upload.");
                     return;
                 }
+                var chosenFile = fileInput.files[0];
+                if (chosenFile.size > state.maxUploadMb * 1024 * 1024) {
+                    setAlert("pdfUploadError", "File exceeds the maximum allowed size of " + state.maxUploadMb + " MB.");
+                    return;
+                }
 
                 var formData = new FormData();
-                formData.append("file", fileInput.files[0]);
+                formData.append("file", chosenFile);
                 formData.append("subject_name", subjectInput.value.trim() || "General");
 
                 utils.setButtonLoading(btn, true, "Extracting PDF...");
@@ -399,7 +484,7 @@
     // Module 3: AI Notes Summarizer
     // =========================================================================
 
-    function displaySummaryNote(note, notice) {
+    function displaySummaryNote(note, notice, allowRegenerate) {
         state.latestSummary = note;
         var card = document.getElementById("summaryOutputCard");
         card.classList.remove("hidden");
@@ -417,7 +502,12 @@
 
         document.getElementById("summaryMarkdownOutput").innerHTML = utils.renderMarkdownSimple(note.summary_markdown);
         var regenBtn = document.getElementById("regenerateSummaryBtn");
-        if (regenBtn) regenBtn.classList.remove("hidden");
+        if (regenBtn) {
+            var hasSource =
+                Boolean(document.getElementById("summarySourceText").value.trim()) ||
+                Boolean(document.getElementById("summaryDocSelect").value);
+            regenBtn.classList.toggle("hidden", !(allowRegenerate && hasSource));
+        }
     }
 
     async function loadSavedNotes() {
@@ -456,7 +546,7 @@
                 btn.addEventListener("click", function () {
                     var id = Number(btn.getAttribute("data-id"));
                     var found = state.notes.find(function (item) { return item.id === id; });
-                    if (found) displaySummaryNote(found, "");
+                    if (found) displaySummaryNote(found, "", false);
                 });
             });
 
@@ -466,6 +556,7 @@
                         await utils.apiFetch("/api/notes/" + btn.getAttribute("data-id"), { method: "DELETE" });
                         utils.showToast("Note deleted.", "info");
                         loadSavedNotes();
+                        loadDashboardOverview();
                     } catch (err) {
                         utils.showToast(err.message, "error");
                     }
@@ -492,7 +583,7 @@
                 method: "POST",
                 body: JSON.stringify(payload),
             });
-            displaySummaryNote(data.note, data.notice);
+            displaySummaryNote(data.note, data.notice, true);
             utils.showToast("Study notes generated!", "success");
             await loadSavedNotes();
             await loadDashboardOverview();

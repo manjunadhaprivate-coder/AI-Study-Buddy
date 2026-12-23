@@ -5,11 +5,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Tuple
 
-import pymupdf as fitz  # PyMuPDF
+import pymupdf as fitz  # PyMuPDF (pymupdf-lite compatible)
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
+from database.db_init import is_serverless_env
+
 DEFAULT_MAX_UPLOAD_MB = 10
+SERVERLESS_MAX_UPLOAD_MB = 4  # Safely under Vercel's 4.5 MB serverless request payload limit
 
 
 class PDFProcessingError(Exception):
@@ -27,12 +30,18 @@ class ExtractedPDFResult:
 
 
 def get_max_upload_bytes() -> int:
-    """Read configured maximum upload size in bytes."""
+    """Read configured maximum upload size in bytes, accounting for serverless payload caps."""
+    serverless = is_serverless_env()
+    default_mb = SERVERLESS_MAX_UPLOAD_MB if serverless else DEFAULT_MAX_UPLOAD_MB
+    raw = (os.getenv("MAX_UPLOAD_MB") or "").strip()
     try:
-        mb = int(os.getenv("MAX_UPLOAD_MB", DEFAULT_MAX_UPLOAD_MB))
+        mb = int(raw) if raw else default_mb
     except ValueError:
-        mb = DEFAULT_MAX_UPLOAD_MB
-    return max(1, mb) * 1024 * 1024
+        mb = default_mb
+    mb = max(1, mb)
+    if serverless:
+        mb = min(mb, SERVERLESS_MAX_UPLOAD_MB)
+    return mb * 1024 * 1024
 
 
 def clean_extracted_text(raw_text: str) -> str:
@@ -71,14 +80,15 @@ def process_and_save_pdf(
     file_storage: FileStorage,
     upload_root: str,
     user_id: int,
+    max_bytes: int | None = None,
 ) -> ExtractedPDFResult:
-    """Validate, extract text with PyMuPDF, and persist an uploaded PDF for a user."""
+    """Validate, extract text in memory with PyMuPDF, and persist to temporary/user storage."""
     if file_storage is None:
         raise PDFProcessingError("No file provided in upload request.")
 
     raw_bytes = file_storage.read()
-    max_bytes = get_max_upload_bytes()
-    safe_name, file_size = validate_pdf_bytes(file_storage.filename or "", raw_bytes, max_bytes)
+    effective_max_bytes = max_bytes if max_bytes is not None else get_max_upload_bytes()
+    safe_name, file_size = validate_pdf_bytes(file_storage.filename or "", raw_bytes, effective_max_bytes)
 
     doc = None
     try:
@@ -117,17 +127,25 @@ def process_and_save_pdf(
         if doc is not None:
             doc.close()
 
-    # Save validated file inside user-isolated uploads directory
-    user_dir = Path(upload_root) / f"user_{int(user_id)}"
-    user_dir.mkdir(parents=True, exist_ok=True)
+    # Persist temporary file in writable user-isolated upload directory (e.g., /tmp on Vercel)
     stored_filename = f"{uuid.uuid4().hex}_{safe_name}"
-    dest_path = user_dir / stored_filename
-    dest_path.write_bytes(raw_bytes)
+    dest_path_str = ""
+    try:
+        user_dir = Path(upload_root) / f"user_{int(user_id)}"
+        user_dir.mkdir(parents=True, exist_ok=True)
+        dest_path = user_dir / stored_filename
+        dest_path.write_bytes(raw_bytes)
+        dest_path_str = str(dest_path)
+    except OSError:
+        # In constrained serverless demo runs, keep extracted text in SQLite/memory even if disk write fails
+        if not is_serverless_env():
+            raise
+        stored_filename = ""
 
     return ExtractedPDFResult(
         original_filename=safe_name,
         stored_filename=stored_filename,
-        file_path=str(dest_path),
+        file_path=dest_path_str,
         file_size=file_size,
         page_count=page_count,
         extracted_text=combined_text,

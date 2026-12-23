@@ -1,17 +1,60 @@
 import os
 import sqlite3
+import tempfile
 from pathlib import Path
 from typing import Optional
 
+from werkzeug.security import generate_password_hash
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 DEFAULT_DB_PATH = BASE_DIR / "database" / "database.db"
+DEMO_USER_EMAIL = "demo@aistudybuddy.edu"
+DEMO_USER_NAME = "Demo Student"
+DEMO_USER_PASSWORD = "DemoPass123"
+
+
+def is_serverless_env() -> bool:
+    """Detect read-only or ephemeral serverless environments (such as Vercel)."""
+    if (
+        os.getenv("VERCEL")
+        or os.getenv("VERCEL_ENV")
+        or os.getenv("AWS_LAMBDA_FUNCTION_NAME")
+        or os.getenv("SERVERLESS_MODE", "").lower() == "true"
+    ):
+        return True
+    try:
+        return not os.access(BASE_DIR, os.W_OK)
+    except OSError:
+        return True
+
+
+def get_temp_storage_dir() -> Path:
+    """Return a writable temporary workspace directory (e.g., /tmp/ai_study_buddy on Vercel)."""
+    temp_dir = Path(tempfile.gettempdir()) / "ai_study_buddy"
+    temp_dir.mkdir(parents=True, exist_ok=True)
+    return temp_dir
+
+
+def get_default_upload_folder() -> str:
+    """Resolve upload directory, automatically using /tmp in serverless environments."""
+    configured = (os.getenv("UPLOAD_FOLDER") or "").strip()
+    if configured:
+        return configured
+    if is_serverless_env():
+        return str(get_temp_storage_dir() / "uploads")
+    return str(BASE_DIR / "uploads")
 
 
 def get_db_path(db_path: Optional[str] = None) -> str:
-    """Resolve the SQLite database path."""
+    """Resolve the SQLite database path, using /tmp automatically on serverless hosts."""
     if db_path:
         return str(db_path)
-    return os.getenv("DATABASE_PATH", str(DEFAULT_DB_PATH))
+    configured = (os.getenv("DATABASE_PATH") or "").strip()
+    if configured:
+        return configured
+    if is_serverless_env():
+        return str(get_temp_storage_dir() / "database.db")
+    return str(DEFAULT_DB_PATH)
 
 
 def get_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
@@ -24,8 +67,131 @@ def get_connection(db_path: Optional[str] = None) -> sqlite3.Connection:
     return conn
 
 
+def seed_demo_account(conn: sqlite3.Connection) -> None:
+    """Seed an isolated demo student account with starter materials for instant free demos."""
+    if os.getenv("SEED_DEMO_USER", "true").strip().lower() == "false":
+        return
+
+    existing = conn.execute(
+        "SELECT id FROM users WHERE LOWER(email) = LOWER(?)",
+        (DEMO_USER_EMAIL,),
+    ).fetchone()
+    if existing:
+        return
+
+    pw_hash = generate_password_hash(DEMO_USER_PASSWORD)
+    cur = conn.execute(
+        "INSERT INTO users (full_name, email, password_hash) VALUES (?, ?, ?)",
+        (DEMO_USER_NAME, DEMO_USER_EMAIL, pw_hash),
+    )
+    demo_user_id = int(cur.lastrowid)
+    subj_id, subj_name = get_or_create_subject(conn, demo_user_id, "Java Programming")
+
+    starter_notes = (
+        "Unit 1: Introduction to Java, Classes and Objects, Constructors, Data Types.\n"
+        "Unit 2: Inheritance, Polymorphism, Interfaces.\n"
+        "Java is an object-oriented language compiled into platform-independent bytecode executed by the JVM. "
+        "Encapsulation protects object state using access modifiers, while inheritance and polymorphism support clean code reuse."
+    )
+    doc_cur = conn.execute(
+        """
+        INSERT INTO uploaded_documents (
+            user_id, subject_id, subject_name, original_filename, stored_filename,
+            file_size, page_count, extracted_text, source_type
+        )
+        VALUES (?, ?, ?, ?, '', ?, 1, ?, 'pasted')
+        """,
+        (
+            demo_user_id,
+            subj_id,
+            subj_name,
+            "Java OOP Starter Notes",
+            len(starter_notes.encode("utf-8")),
+            starter_notes,
+        ),
+    )
+    doc_id = int(doc_cur.lastrowid)
+
+    conn.execute(
+        """
+        INSERT INTO study_notes (
+            user_id, subject_id, document_id, subject_name, title,
+            source_excerpt, summary_markdown, key_concepts_json,
+            generation_mode, provider_label
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'demo', 'DEMO MODE')
+        """,
+        (
+            demo_user_id,
+            subj_id,
+            doc_id,
+            subj_name,
+            "Java OOP Quick Summary (Starter)",
+            starter_notes[:240],
+            "## Overview\nJava compiles source code into bytecode executed on the JVM for platform independence.\n\n"
+            "## Key Concepts Highlighted\n- **Classes and Objects**: Blueprints and runtime instances.\n"
+            "- **Inheritance**: Reusing properties and methods from a parent class.\n"
+            "- **Polymorphism**: Method overloading and overriding for flexible behavior.",
+            '["Classes and Objects", "Inheritance", "Polymorphism", "JVM Bytecode"]',
+        ),
+    )
+
+    starter_questions = [
+        (
+            "Unit 1",
+            "Define Encapsulation in Java.",
+            "Encapsulation binds data variables and methods inside a single class and restricts direct access using access modifiers like private with public getters/setters.",
+        ),
+        (
+            "Unit 2",
+            "What is Polymorphism in Java?",
+            "Polymorphism allows one interface or method name to exhibit multiple behaviors through compile-time method overloading and runtime method overriding.",
+        ),
+    ]
+    for unit_name, q_text, a_text in starter_questions:
+        conn.execute(
+            """
+            INSERT INTO generated_questions (
+                user_id, subject_id, document_id, subject_name, unit_name,
+                question_text, answer_text, marks, generation_mode, provider_label
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, 2, 'demo', 'DEMO MODE')
+            """,
+            (demo_user_id, subj_id, doc_id, subj_name, unit_name, q_text, a_text),
+        )
+
+    starter_topics = [
+        ("Unit 1", "Introduction to Java", 1),
+        ("Unit 1", "Classes and Objects", 1),
+        ("Unit 1", "Constructors", 0),
+        ("Unit 2", "Inheritance", 0),
+        ("Unit 2", "Polymorphism", 0),
+    ]
+    for unit_name, topic_title, done in starter_topics:
+        conn.execute(
+            """
+            INSERT INTO revision_checklist (
+                user_id, subject_id, subject_name, unit_name, topic_title,
+                is_completed, source_type, generation_mode
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'manual', 'demo')
+            """,
+            (demo_user_id, subj_id, subj_name, unit_name, topic_title, done),
+        )
+
+    log_activity(
+        conn,
+        demo_user_id,
+        "account",
+        "Demo workspace initialized",
+        "Starter Java Programming materials ready for exploration",
+        subj_name,
+    )
+    sync_student_progress(conn, demo_user_id)
+
+
 def init_db(db_path: Optional[str] = None) -> str:
-    """Initialize all SQLite tables and indexes if they do not exist."""
+    """Initialize all SQLite tables, indexes, and optional demo user if absent."""
     resolved = get_db_path(db_path)
     conn = get_connection(resolved)
     try:
@@ -187,6 +353,7 @@ def init_db(db_path: Optional[str] = None) -> str:
             CREATE INDEX IF NOT EXISTS idx_progress_user ON student_progress(user_id);
             """
         )
+        seed_demo_account(conn)
         conn.commit()
     finally:
         conn.close()
@@ -241,7 +408,6 @@ def sync_student_progress(conn: sqlite3.Connection, user_id: int) -> None:
         (user_id,),
     ).fetchall()
 
-    # Include any subject names present in checklist or quiz_results just in case
     known_subjects: dict[str, Optional[int]] = {row["name"]: int(row["id"]) for row in subject_rows}
 
     checklist_subjects = conn.execute(
